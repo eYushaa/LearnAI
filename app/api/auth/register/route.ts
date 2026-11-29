@@ -1,0 +1,61 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { ApiError, ok, parseBody, route } from "@/lib/api/http";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { registerDemoUser } from "@/lib/db/demo-auth";
+import { signDemoSession } from "@/lib/auth/session";
+import { DEMO_COOKIE } from "@/lib/supabase/middleware";
+import { getLocale } from "@/lib/i18n/server";
+
+const RegisterSchema = z.object({
+  email: z.string().email().max(200),
+  password: z.string().min(8).max(200),
+  displayName: z.string().min(1).max(80).optional(),
+});
+
+export const POST = route("auth.register", async (req) => {
+  const body = await parseBody(req, RegisterSchema);
+  const locale = await getLocale();
+
+  if (isSupabaseConfigured()) {
+    const sb = await createSupabaseServerClient();
+    const { data, error } = await sb.auth.signUp({
+      email: body.email.trim(),
+      password: body.password,
+      options: {
+        data: { display_name: body.displayName?.trim() || body.email.split("@")[0] },
+      },
+    });
+    if (error) {
+      if (error.message.toLowerCase().includes("already")) {
+        throw new ApiError("CONFLICT", "An account with this email already exists.");
+      }
+      throw new ApiError("VALIDATION_ERROR", error.message);
+    }
+    return ok({
+      userId: data.user?.id ?? null,
+      needsConfirmation: !data.session,
+      mode: "supabase" as const,
+    });
+  }
+
+  const user = registerDemoUser({
+    email: body.email,
+    password: body.password,
+    displayName: body.displayName || body.email.split("@")[0] || "Learner",
+    uiLocale: locale,
+  });
+
+  const res = NextResponse.json({
+    data: { userId: user.id, needsConfirmation: false, mode: "demo" as const },
+  });
+  res.cookies.set(DEMO_COOKIE, signDemoSession(user.id), {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 14,
+  });
+  return res;
+});
