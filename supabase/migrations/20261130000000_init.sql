@@ -445,6 +445,30 @@ create policy "attempt_answers_parent_owned" on public.exercise_answers as restr
 
 -- translation_cache / rate_limits: no direct policies => no direct access.
 
+-- Table privileges for authenticated users (enforced by RLS policies above).
+grant usage on schema public to authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+grant select, insert, update, delete on table
+  public.learning_preferences,
+  public.learning_paths,
+  public.curriculum_versions,
+  public.learning_nodes,
+  public.node_progress,
+  public.lessons,
+  public.lesson_attempts,
+  public.exercise_answers,
+  public.vocabulary_collections,
+  public.vocabulary_items,
+  public.vocabulary_reviews,
+  public.translations,
+  public.tutor_conversations,
+  public.tutor_messages,
+  public.learning_activity,
+  public.user_streaks,
+  public.recommendations,
+  public.generation_jobs
+to authenticated;
+
 -- =====================================================================
 -- RPC functions (SECURITY DEFINER, scoped to auth.uid())
 -- =====================================================================
