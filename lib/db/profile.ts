@@ -63,14 +63,29 @@ export async function getProfile(db: Db): Promise<Profile> {
   const { data, error } = await db.sb.from("profiles").select("*").eq("id", db.userId).maybeSingle();
   if (error) throw new DbError("profile.get", error);
   if (data) return mapProfile(data);
-  // Trigger may not have run (e.g. migration applied after signup) → create lazily.
+  // Trigger may not have run (e.g. migration applied after signup) → create lazily via upsert
+  // so concurrent Server Component renders (layout + page) never collide on unique PK `id`.
   const { data: user } = await db.sb.auth.getUser();
+  const displayName = (user.user?.email?.split("@")[0] ?? null)?.slice(0, 80) ?? null;
   const { data: created, error: insErr } = await db.sb
     .from("profiles")
-    .insert({ id: db.userId, email: user.user?.email ?? null, display_name: user.user?.email?.split("@")[0] ?? null })
+    .upsert(
+      { id: db.userId, email: user.user?.email ?? null, display_name: displayName },
+      { onConflict: "id" },
+    )
     .select("*")
     .single();
-  if (insErr) throw new DbError("profile.create", insErr);
+  if (insErr) {
+    if (insErr.code === "23505") {
+      const { data: existing, error: retryErr } = await db.sb
+        .from("profiles")
+        .select("*")
+        .eq("id", db.userId)
+        .single();
+      if (!retryErr && existing) return mapProfile(existing);
+    }
+    throw new DbError("profile.create", insErr);
+  }
   return mapProfile(created);
 }
 

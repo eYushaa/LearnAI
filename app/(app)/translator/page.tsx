@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import { getDb } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import { AuthError, getDb } from "@/lib/auth/session";
+import { DbError } from "@/lib/api/http";
 import { getProfile } from "@/lib/db/profile";
 import { listTranslations } from "@/lib/db/translations";
 import { getI18n } from "@/lib/i18n/server";
+import { DbErrorView } from "@/components/ui/db-error-view";
 import { TranslatorWorkspace } from "@/components/translator/translator-workspace";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -11,8 +14,21 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TranslatorPage() {
-  const db = await getDb();
-  const [profile, history] = await Promise.all([getProfile(db), listTranslations(db, { limit: 30 })]);
+  let db;
+  let profile;
+  try {
+    db = await getDb();
+    profile = await getProfile(db);
+  } catch (err) {
+    if (err instanceof AuthError) redirect("/login");
+    if (err instanceof DbError) {
+      console.error("[translator]", err.message);
+      return <DbErrorView error={err} />;
+    }
+    throw err;
+  }
+
+  const history = await listTranslations(db, { limit: 30 }).catch(() => []);
 
   return (
     <TranslatorWorkspace

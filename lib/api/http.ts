@@ -51,8 +51,13 @@ export class ApiError extends Error {
 }
 
 export class DbError extends Error {
+  public readonly operation: string;
+  public readonly code: string | null;
+
   constructor(operation: string, cause?: { message?: string; code?: string } | null) {
     super(`${operation}: ${cause?.code ?? ""} ${cause?.message ?? "unknown"}`.trim());
+    this.operation = operation;
+    this.code = cause?.code ?? null;
   }
 }
 

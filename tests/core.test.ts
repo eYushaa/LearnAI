@@ -10,7 +10,13 @@ import {
 import { scheduleReview } from "../lib/services/srs.ts";
 import { nextStreak } from "../lib/services/streak-pure.ts";
 import { gradeDeterministicExercise } from "../lib/services/grading-pure.ts";
-import { normalizeDictionaryResponse, normalizeOpenLibraryResponse } from "../lib/external/open-apis-pure.ts";
+import {
+  normalizeDatamuseResponse,
+  normalizeDictionaryResponse,
+  normalizeOpenLibraryResponse,
+  normalizeWiktionaryResponse,
+  stripHtml,
+} from "../lib/external/open-apis-pure.ts";
 import { deterministicUuid, signSignedPayload, verifySignedPayload } from "../lib/auth/demo-token.ts";
 import type { LearningNode, NodeProgress } from "../lib/types.ts";
 
@@ -374,4 +380,50 @@ test("signSignedPayload verifies valid payloads, rejects tampering, and determin
   assert.equal(verifySignedPayload(token + "x"), null);
   assert.equal(deterministicUuid("user1:path"), deterministicUuid("user1:path"));
   assert.notEqual(deterministicUuid("user1:path"), deterministicUuid("user2:path"));
+});
+
+test("stripHtml cleans tags and decodes entities", () => {
+  assert.equal(
+    stripHtml("<span>Lasting &amp; fleeting&#39;s &quot;moment&quot;&nbsp;here.</span>"),
+    `Lasting & fleeting's "moment" here.`,
+  );
+});
+
+test("normalizeWiktionaryResponse extracts meanings and examples without HTML", () => {
+  const entry = normalizeWiktionaryResponse("ephemeral", {
+    en: [
+      {
+        partOfSpeech: "Adjective",
+        definitions: [
+          {
+            definition: "Lasting for a <a href='/wiki/short'>short</a> period of time.",
+            examples: ["<i>ephemeral</i> fame &amp; fortune"],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.ok(entry);
+  assert.equal(entry.word, "ephemeral");
+  assert.equal(entry.meanings[0]!.partOfSpeech, "Adjective");
+  assert.equal(entry.meanings[0]!.definitions[0]!.definition, "Lasting for a short period of time.");
+  assert.equal(entry.meanings[0]!.definitions[0]!.example, "ephemeral fame & fortune");
+  assert.equal(normalizeWiktionaryResponse("ephemeral", { en: [] }), null);
+});
+
+test("normalizeDatamuseResponse maps POS tags and verifies exact word match", () => {
+  const entry = normalizeDatamuseResponse("ephemeral", [
+    {
+      word: "ephemeral",
+      defs: ["adj\tLasting a very short time.", "n\tAnything short-lived."],
+    },
+  ]);
+
+  assert.ok(entry);
+  assert.equal(entry.word, "ephemeral");
+  assert.equal(entry.meanings[0]!.partOfSpeech, "adjective");
+  assert.equal(entry.meanings[0]!.definitions[0]!.definition, "Lasting a very short time.");
+  assert.equal(entry.meanings[1]!.partOfSpeech, "noun");
+  assert.equal(normalizeDatamuseResponse("ephemeral", [{ word: "other", defs: ["n\tNope"] }]), null);
 });

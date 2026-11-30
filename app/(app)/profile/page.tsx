@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import { getDb } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import { AuthError, getDb } from "@/lib/auth/session";
+import { DbError } from "@/lib/api/http";
 import { getLearnerContext } from "@/lib/db/profile";
 import { getI18n } from "@/lib/i18n/server";
+import { DbErrorView } from "@/components/ui/db-error-view";
 import { ProfileForm } from "@/components/settings/profile-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -10,7 +13,17 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ProfilePage() {
-  const db = await getDb();
-  const { profile, preferences } = await getLearnerContext(db);
-  return <ProfileForm initialProfile={profile} initialPreferences={preferences} />;
+  let ctx;
+  try {
+    const db = await getDb();
+    ctx = await getLearnerContext(db);
+  } catch (err) {
+    if (err instanceof AuthError) redirect("/login");
+    if (err instanceof DbError) {
+      console.error("[profile]", err.message);
+      return <DbErrorView error={err} />;
+    }
+    throw err;
+  }
+  return <ProfileForm initialProfile={ctx.profile} initialPreferences={ctx.preferences} />;
 }

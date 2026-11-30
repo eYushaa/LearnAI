@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import { getDb } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import { AuthError, getDb } from "@/lib/auth/session";
+import { DbError } from "@/lib/api/http";
 import { getProfile } from "@/lib/db/profile";
 import { listCollections, listVocabulary } from "@/lib/db/vocabulary";
 import { getI18n } from "@/lib/i18n/server";
+import { DbErrorView } from "@/components/ui/db-error-view";
 import { VocabularyWorkspace } from "@/components/vocabulary/vocabulary-workspace";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,11 +18,23 @@ export default async function VocabularyPage({
 }: {
   searchParams: Promise<{ review?: string }>;
 }) {
-  const db = await getDb();
-  const [profile, items, collections, sp] = await Promise.all([
-    getProfile(db),
-    listVocabulary(db, { limit: 300 }),
-    listCollections(db),
+  let db;
+  let profile;
+  try {
+    db = await getDb();
+    profile = await getProfile(db);
+  } catch (err) {
+    if (err instanceof AuthError) redirect("/login");
+    if (err instanceof DbError) {
+      console.error("[vocabulary]", err.message);
+      return <DbErrorView error={err} />;
+    }
+    throw err;
+  }
+
+  const [items, collections, sp] = await Promise.all([
+    listVocabulary(db, { limit: 300 }).catch(() => []),
+    listCollections(db).catch(() => []),
     searchParams,
   ]);
 

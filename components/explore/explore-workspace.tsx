@@ -19,12 +19,16 @@ import type { DictionaryEntry, OpenBookItem } from "@/lib/external/open-apis-pur
 export function ExploreWorkspace({
   initialWord,
   initialEntry,
+  initialProvider = null,
+  initialSourceUrl = null,
   initialTopic,
   initialBooks,
   signedIn,
 }: {
   initialWord: string;
   initialEntry: DictionaryEntry | null;
+  initialProvider?: string | null;
+  initialSourceUrl?: string | null;
   initialTopic: string;
   initialBooks: OpenBookItem[];
   signedIn: boolean;
@@ -34,6 +38,8 @@ export function ExploreWorkspace({
   const [wordQuery, setWordQuery] = React.useState(initialWord);
   const [searchedWord, setSearchedWord] = React.useState(initialWord);
   const [entry, setEntry] = React.useState<DictionaryEntry | null>(initialEntry);
+  const [dictProvider, setDictProvider] = React.useState<string | null>(initialProvider);
+  const [dictSourceUrl, setDictSourceUrl] = React.useState<string | null>(initialSourceUrl);
   const [dictLoading, setDictLoading] = React.useState(false);
   const [dictError, setDictError] = React.useState<string | null>(null);
   const [savedWords, setSavedWords] = React.useState<Set<string>>(() => new Set());
@@ -54,10 +60,15 @@ export function ExploreWorkspace({
     setDictError(null);
     setDictLoading(true);
     try {
-      const res = await apiFetch<{ found: boolean; entry: DictionaryEntry | null }>(
-        `/api/open/dictionary?word=${encodeURIComponent(clean)}`,
-      );
+      const res = await apiFetch<{
+        found: boolean;
+        entry: DictionaryEntry | null;
+        provider?: string;
+        sourceUrl?: string;
+      }>(`/api/open/dictionary?word=${encodeURIComponent(clean)}`);
       setEntry(res.entry);
+      setDictProvider(res.provider ?? null);
+      setDictSourceUrl(res.sourceUrl ?? null);
     } catch (err) {
       setDictError(errorMessage(err, t));
     } finally {
@@ -282,7 +293,28 @@ export function ExploreWorkspace({
                   ))}
                 </div>
 
-                <p className="text-[11px] text-muted-foreground">{t.explore.dictionary.sourceNote}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {dictProvider ? (
+                    <>
+                      {dictSourceUrl ? (
+                        <a
+                          href={dictSourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-accent hover:underline"
+                        >
+                          {dictProvider}
+                        </a>
+                      ) : (
+                        <span className="font-medium">{dictProvider}</span>
+                      )}
+                      {" · "}
+                      {t.explore.dictionary.sourceNote}
+                    </>
+                  ) : (
+                    t.explore.dictionary.sourceNote
+                  )}
+                </p>
               </article>
             )}
           </section>

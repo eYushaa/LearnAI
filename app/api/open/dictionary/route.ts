@@ -13,12 +13,12 @@ const QuerySchema = z.object({
 
 export const GET = route("open.dictionary", async (req) => {
   const { word } = parseQuery(req, QuerySchema);
-  const { found, entry } = await fetchDictionaryWord(word);
+  const { found, entry, provider, sourceUrl } = await fetchDictionaryWord(word);
 
   return ok(
     {
-      provider: "Free Dictionary API",
-      sourceUrl: "https://dictionaryapi.dev",
+      provider,
+      sourceUrl,
       found,
       entry,
     },

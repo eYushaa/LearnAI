@@ -96,6 +96,158 @@ export function normalizeDictionaryResponse(raw: unknown): DictionaryEntry | nul
 }
 
 /**
+ * Strips HTML tags and decodes common HTML entities returned by Wiktionary REST API.
+ */
+export function stripHtml(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Normalizes a Wiktionary REST API (`/api/rest_v1/page/definition/{word}`) payload
+ * into a bounded `DictionaryEntry`. Pure function for unit testing.
+ */
+export function normalizeWiktionaryResponse(word: string, raw: unknown): DictionaryEntry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const enList = (raw as { en?: unknown }).en;
+  if (!Array.isArray(enList) || enList.length === 0) return null;
+
+  const meanings: DictionaryMeaning[] = [];
+  for (const item of enList) {
+    if (!item || typeof item !== "object") continue;
+    const m = item as Record<string, unknown>;
+    const pos = typeof m.partOfSpeech === "string" ? m.partOfSpeech.trim() : "";
+    if (!pos || !Array.isArray(m.definitions)) continue;
+
+    const defs: DictionaryDefinition[] = [];
+    for (const rawDef of m.definitions) {
+      if (!rawDef || typeof rawDef !== "object") continue;
+      const d = rawDef as Record<string, unknown>;
+      if (typeof d.definition !== "string") continue;
+      const cleanDef = stripHtml(d.definition);
+      if (!cleanDef) continue;
+
+      let example: string | undefined;
+      if (Array.isArray(d.examples)) {
+        for (const ex of d.examples) {
+          if (typeof ex === "string") {
+            const cleanEx = stripHtml(ex);
+            if (cleanEx) {
+              example = cleanEx;
+              break;
+            }
+          }
+        }
+      }
+      if (!example && Array.isArray(d.parsedExamples)) {
+        for (const pe of d.parsedExamples) {
+          if (pe && typeof pe === "object" && typeof (pe as Record<string, unknown>).example === "string") {
+            const cleanEx = stripHtml(String((pe as Record<string, unknown>).example));
+            if (cleanEx) {
+              example = cleanEx;
+              break;
+            }
+          }
+        }
+      }
+
+      defs.push({
+        definition: cleanDef,
+        example,
+        synonyms: [],
+        antonyms: [],
+      });
+      if (defs.length >= 3) break;
+    }
+
+    if (defs.length > 0) {
+      meanings.push({ partOfSpeech: pos, definitions: defs });
+      if (meanings.length >= 5) break;
+    }
+  }
+
+  if (meanings.length === 0) return null;
+  return {
+    word: word.trim(),
+    phonetic: null,
+    audioUrl: null,
+    meanings,
+  };
+}
+
+const DATAMUSE_POS: Record<string, string> = {
+  n: "noun",
+  v: "verb",
+  adj: "adjective",
+  adv: "adverb",
+};
+
+/**
+ * Normalizes a Datamuse REST API (`/words?sp={word}&md=dp&max=1`) JSON payload
+ * into a bounded `DictionaryEntry`. Pure function for unit testing.
+ */
+export function normalizeDatamuseResponse(word: string, raw: unknown): DictionaryEntry | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const first = raw[0] as Record<string, unknown> | null;
+  if (!first || typeof first !== "object" || typeof first.word !== "string") return null;
+
+  const cleanTarget = word.trim().toLowerCase();
+  if (first.word.trim().toLowerCase() !== cleanTarget) return null;
+  if (!Array.isArray(first.defs) || first.defs.length === 0) return null;
+
+  const grouped = new Map<string, DictionaryDefinition[]>();
+  for (const item of first.defs) {
+    if (typeof item !== "string") continue;
+    const tabIdx = item.indexOf("\t");
+    if (tabIdx <= 0) continue;
+    const rawPos = item.slice(0, tabIdx).trim().toLowerCase();
+    const defText = item.slice(tabIdx + 1).trim();
+    if (!defText) continue;
+
+    const pos = DATAMUSE_POS[rawPos] ?? "other";
+    const bucket = grouped.get(pos) ?? [];
+    if (!grouped.has(pos) && grouped.size >= 5) continue;
+    if (bucket.length < 3) {
+      bucket.push({
+        definition: defText,
+        synonyms: [],
+        antonyms: [],
+      });
+      grouped.set(pos, bucket);
+    }
+  }
+
+  if (grouped.size === 0) return null;
+  const meanings: DictionaryMeaning[] = Array.from(grouped.entries()).map(([partOfSpeech, definitions]) => ({
+    partOfSpeech,
+    definitions,
+  }));
+
+  return {
+    word: first.word.trim(),
+    phonetic: null,
+    audioUrl: null,
+    meanings,
+  };
+}
+
+/**
  * Normalizes an Open Library Search REST API (`openlibrary.org/search.json`)
  * response into bounded book cards. Pure function for unit testing.
  */

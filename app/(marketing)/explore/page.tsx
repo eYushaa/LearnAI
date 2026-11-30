@@ -20,7 +20,12 @@ export default async function ExplorePage() {
 
   const [session, dictRes, booksRes] = await Promise.all([
     getSession(),
-    fetchDictionaryWord(initialWord).catch(() => ({ found: false, entry: null })),
+    fetchDictionaryWord(initialWord).catch(() => ({
+      found: false,
+      entry: null,
+      provider: null,
+      sourceUrl: null,
+    })),
     fetchOpenLibraryBooks(initialTopic, 8).catch(() => []),
   ]);
 
@@ -28,6 +33,8 @@ export default async function ExplorePage() {
     <ExploreWorkspace
       initialWord={initialWord}
       initialEntry={dictRes.entry}
+      initialProvider={dictRes.provider}
+      initialSourceUrl={dictRes.sourceUrl}
       initialTopic={initialTopic}
       initialBooks={booksRes}
       signedIn={Boolean(session)}
