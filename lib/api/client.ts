@@ -48,21 +48,30 @@ export async function apiFetch<T>(url: string, init?: RequestInit & { json?: unk
   return payload.data as T;
 }
 
+const GENERIC_API_MESSAGES = new Set([
+  "Rate limit exceeded for this operation. Please try again later.",
+  "Too many requests from your account for this operation. Please wait a moment.",
+  "The AI provider is rate limiting requests. Please wait a moment.",
+  "The AI service is temporarily unavailable. Please try again.",
+  "The AI returned an invalid response. Please try again.",
+]);
+
 /** Maps an API error to a human-readable, localized message. */
 export function errorMessage(err: unknown, t: Dictionary): string {
   const e = t.common.errors;
   if (!(err instanceof ApiClientError)) return e.generic;
+  const detail = err.message && !GENERIC_API_MESSAGES.has(err.message) ? ` (${err.message})` : "";
   switch (err.code) {
     case "NETWORK_ERROR":
       return e.network;
     case "UNAUTHORIZED":
       return e.unauthorized;
     case "RATE_LIMITED":
-      return e.rateLimited;
+      return `${e.rateLimited}${detail}`;
     case "AI_UNAVAILABLE":
-      return e.aiUnavailable;
+      return `${e.aiUnavailable}${detail}`;
     case "AI_INVALID_RESPONSE":
-      return e.aiInvalid;
+      return `${e.aiInvalid}${detail}`;
     case "AI_NOT_CONFIGURED":
       return e.aiNotConfigured;
     case "DATABASE_ERROR":

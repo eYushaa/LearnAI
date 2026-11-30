@@ -9,6 +9,8 @@ import { logActivity } from "@/lib/db/activity";
 import { generateTutorTurn } from "@/lib/ai/tutor";
 import { TUTOR_MODES } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const ChatSchema = z.object({
   conversationId: z.string().optional(),
   mode: z.enum(TUTOR_MODES).default("free"),

@@ -7,6 +7,8 @@ import { createAttempt, getLessonByNode, saveExerciseAnswers } from "@/lib/db/le
 import { getLearnerContext } from "@/lib/db/profile";
 import { gradeLessonSubmission } from "@/lib/services/grading";
 
+export const maxDuration = 60;
+
 const AnswerSchema = z.discriminatedUnion("type", [
   z.object({ exerciseId: z.string().min(1), type: z.literal("multiple_choice"), choice: z.string().max(400) }),
   z.object({ exerciseId: z.string().min(1), type: z.literal("fill_blank"), text: z.string().max(400) }),

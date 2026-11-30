@@ -5,6 +5,8 @@ import { getLearnerContext } from "@/lib/db/profile";
 import { listRecommendations } from "@/lib/db/recommendations";
 import { refreshRecommendations } from "@/lib/ai/recommendations";
 
+export const maxDuration = 60;
+
 export const GET = route("recommendations.get", async () => {
   const db = await getDb();
   const existing = await listRecommendations(db);

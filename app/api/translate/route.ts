@@ -9,6 +9,8 @@ import { logActivity } from "@/lib/db/activity";
 import { performTranslation } from "@/lib/ai/translation";
 import { TRANSLATION_STYLES } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const TranslateSchema = z.object({
   text: z.string().min(1).max(4000),
   sourceLang: z.string().min(2).max(12).default("auto"),

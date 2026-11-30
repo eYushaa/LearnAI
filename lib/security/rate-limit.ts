@@ -8,8 +8,8 @@ import { ApiError } from "@/lib/api/http";
  * Demo store: in-memory counters.
  */
 export const LIMITS = {
-  curriculum: { max: 5, windowSec: 3600 },
-  curriculumUpdate: { max: 5, windowSec: 3600 },
+  curriculum: { max: 25, windowSec: 3600 },
+  curriculumUpdate: { max: 25, windowSec: 3600 },
   lesson: { max: 40, windowSec: 3600 },
   grading: { max: 60, windowSec: 3600 },
   translate: { max: 60, windowSec: 600 },
@@ -46,5 +46,7 @@ export async function enforceRateLimit(db: Db, name: LimitName): Promise<void> {
     row.count++;
     allowed = row.count <= max;
   }
-  if (!allowed) throw new ApiError("RATE_LIMITED", "Rate limit exceeded for this operation. Please try again later.");
+  if (!allowed) {
+    throw new ApiError("RATE_LIMITED", "Too many requests from your account for this operation. Please wait a moment.");
+  }
 }

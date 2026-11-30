@@ -17,6 +17,8 @@ import {
 import { generateCurriculumUpdate } from "@/lib/ai/curriculum-generator";
 import { computeNodeStates } from "@/lib/services/progression";
 
+export const maxDuration = 60;
+
 const UpdateSchema = z.object({
   idempotencyKey: z.string().min(8).max(100).optional(),
   goals: z.array(z.string().min(1).max(60)).max(20).optional(),

@@ -1,5 +1,6 @@
 /**
  * Robust JSON extraction from LLM output. Handles:
+ *  - <think>...</think> reasoning blocks emitted by reasoning models
  *  - pure JSON
  *  - ```json fenced blocks
  *  - leading/trailing prose around a JSON object/array
@@ -7,7 +8,12 @@
  * Pure function (no server imports) so it can be unit tested.
  */
 export function extractJson(raw: string): unknown {
-  const text = raw.trim();
+  const trimmed = raw.trim();
+  const stripped = trimmed
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
+    .trim();
+  const text = stripped || trimmed;
   const attempts: string[] = [text];
 
   const fence = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
@@ -15,6 +21,11 @@ export function extractJson(raw: string): unknown {
 
   const balanced = findBalanced(text);
   if (balanced) attempts.push(balanced);
+
+  if (stripped && stripped !== trimmed) {
+    const rawBalanced = findBalanced(trimmed);
+    if (rawBalanced) attempts.push(rawBalanced);
+  }
 
   for (const candidate of attempts) {
     const parsed = tryParse(candidate);

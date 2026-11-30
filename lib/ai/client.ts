@@ -87,6 +87,34 @@ function hostOf(baseUrl: string): string | null {
   }
 }
 
+async function extractUpstreamErrorDetail(res: Response): Promise<string> {
+  try {
+    const raw = (await res.text()).slice(0, 2000);
+    if (!raw) return "";
+    let detail = raw;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const nestedErr = parsed?.error as Record<string, unknown> | undefined;
+      const msg =
+        (typeof nestedErr?.message === "string" && nestedErr.message) ||
+        (typeof parsed?.message === "string" && parsed.message) ||
+        (typeof parsed?.detail === "string" && parsed.detail) ||
+        "";
+      if (msg) detail = msg;
+    } catch {
+      // Plain text error body.
+    }
+    return detail
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
+      .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "sk-[redacted]")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140);
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Calls `POST {ep.baseUrl}/chat/completions` across the prioritized endpoint chain
  * with automatic failover & cooldown whenever an endpoint is busy (429),
@@ -109,9 +137,10 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
 
   const isMulti = ordered.length > 1;
   const attemptsPerModel = isMulti ? 1 : cfg.maxRetries + 1;
-  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 25000) : cfg.timeoutMs;
+  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 20000) : cfg.timeoutMs;
 
   let lastError: AIError | null = null;
+  const failures: string[] = [];
   const started = Date.now();
 
   for (let idx = 0; idx < ordered.length; idx++) {
@@ -138,7 +167,7 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
         const e =
           err instanceof AIError ? err : new AIError("network", "Unknown AI client failure", undefined, true);
         // Provider does not support response_format → retry this same endpoint immediately without it.
-        if (useJsonMode && e.kind === "upstream" && e.status === 400) {
+        if (useJsonMode && e.kind === "upstream" && (e.status === 400 || e.status === 422)) {
           jsonUnsupported.set(key, true);
           useJsonMode = false;
           attempt--;
@@ -146,11 +175,14 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
         }
         lastError = e;
         console.warn(
-          `[ai] op=${opts.operation} model=${ep.model} failed kind=${e.kind} status=${e.status ?? "-"} attempt=${attempt} failover=${idx + 1 < ordered.length}`,
+          `[ai] op=${opts.operation} model=${ep.model} failed kind=${e.kind} status=${e.status ?? "-"} attempt=${attempt} failover=${idx + 1 < ordered.length} detail=${e.message}`,
         );
         if (!e.retryable || attempt === attemptsPerModel - 1) {
           const cd = computeCooldownMs(e);
           if (cd > 0) cooldowns.set(key, Date.now() + cd);
+          if (failures.length < 4) {
+            failures.push(`${ep.model}: ${e.status ? `HTTP ${e.status} ` : ""}${e.message}`.trim());
+          }
           break;
         }
         await sleep(backoff(attempt, (e as AIError & { retryAfter?: string | null }).retryAfter ?? null));
@@ -158,7 +190,11 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
     }
   }
 
-  throw lastError ?? new AIError("upstream", "AI request failed");
+  if (lastError) {
+    const summary = failures.join(" | ").slice(0, 360);
+    throw new AIError(lastError.kind, summary || lastError.message, lastError.status, lastError.retryable);
+  }
+  throw new AIError("upstream", "AI request failed");
 }
 
 async function requestOnce(
@@ -192,40 +228,50 @@ async function requestOnce(
       cache: "no-store",
     });
   } catch (err) {
-    if ((err as Error).name === "AbortError") throw new AIError("timeout", "AI request timed out", undefined, true);
-    throw new AIError("network", "Network error contacting AI provider", undefined, true);
+    if ((err as Error).name === "AbortError") throw new AIError("timeout", "Request timed out", undefined, true);
+    throw new AIError("network", "Network error contacting provider", undefined, true);
   } finally {
     clearTimeout(timer);
   }
 
   if (!res.ok) {
-    await res.text().catch(() => "");
+    const detail = await extractUpstreamErrorDetail(res);
     if (res.status === 429) {
-      const e = new AIError("rate_limited", "AI provider rate limit", 429, true) as AIError & {
+      const e = new AIError("rate_limited", detail || "HTTP 429 rate limited", 429, true) as AIError & {
         retryAfter?: string | null;
       };
       e.retryAfter = res.headers.get("retry-after");
       throw e;
     }
     if (res.status === 401 || res.status === 403) {
-      throw new AIError("upstream", "AI provider rejected credentials", res.status, false);
+      throw new AIError("upstream", detail || `HTTP ${res.status} unauthorized`, res.status, false);
     }
-    throw new AIError("upstream", "AI provider error", res.status, res.status >= 500 || res.status === 408);
+    throw new AIError("upstream", detail || `HTTP ${res.status}`, res.status, res.status >= 500 || res.status === 408);
   }
 
   let payload: {
     model?: string;
-    choices?: { message?: { content?: string | null }; finish_reason?: string }[];
+    choices?: { message?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   try {
     payload = await res.json();
   } catch {
-    throw new AIError("invalid_response", "AI provider returned non-JSON payload", res.status, true);
+    throw new AIError("invalid_response", "Provider returned non-JSON payload", res.status, true);
   }
-  const content = payload.choices?.[0]?.message?.content;
+  const msg = payload.choices?.[0]?.message;
+  const rawContent = msg?.content;
+  const fallbackReasoning = opts.json && (!rawContent || !rawContent.trim()) ? msg?.reasoning_content : null;
+  const content = typeof rawContent === "string" && rawContent.trim() ? rawContent : fallbackReasoning;
+
   if (typeof content !== "string" || content.trim() === "") {
-    throw new AIError("invalid_response", "AI provider returned an empty completion", res.status, true);
+    const finish = payload.choices?.[0]?.finish_reason;
+    throw new AIError(
+      "invalid_response",
+      `Empty completion${finish ? ` (finish_reason=${finish})` : ""}`,
+      res.status,
+      true,
+    );
   }
   return {
     content,

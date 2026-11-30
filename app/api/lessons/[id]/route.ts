@@ -8,6 +8,8 @@ import { computeNodeStates } from "@/lib/services/progression";
 import { generateLessonForNode } from "@/lib/ai/lesson-generator";
 import { toPublicLesson } from "@/lib/services/grading-pure";
 
+export const maxDuration = 60;
+
 export const GET = route<{ params: Promise<{ id: string }> }>("lessons.get", async (_req, ctx) => {
   const { id: nodeId } = await ctx.params;
   const db = await getDb();

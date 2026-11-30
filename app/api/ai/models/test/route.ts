@@ -5,6 +5,8 @@ import { getAllModelEndpoints, resolveEnvKeyForHost } from "@/lib/ai/config";
 import { testModelEndpoint } from "@/lib/ai/client";
 import { validateEndpointBaseUrl, type AIModelEndpoint } from "@/lib/ai/models-pure";
 
+export const maxDuration = 60;
+
 const TestByIdSchema = z.object({
   id: z.string().trim().min(1),
 });

@@ -67,7 +67,7 @@ export function validateEndpointBaseUrl(
     return { ok: false, error: "Base URL host is not allowed." };
   }
 
-  const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+  const normalizedPath = parsed.pathname.replace(/\/chat\/completions\/?$/i, "").replace(/\/+$/, "");
   const cleanUrl = `${parsed.origin}${normalizedPath}`;
   return { ok: true, url: cleanUrl, host: parsed.host };
 }

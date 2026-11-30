@@ -22,6 +22,8 @@ import { computeNodeStates } from "@/lib/services/progression";
 import { logActivity } from "@/lib/db/activity";
 import { CEFR_LEVELS, LEARNING_STYLES } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const GenerateSchema = z.object({
   idempotencyKey: z.string().min(8).max(100).optional(),
   reset: z.boolean().optional(),

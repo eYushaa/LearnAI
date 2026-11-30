@@ -520,3 +520,16 @@ test("orderEndpointsByCooldown prioritizes healthy models and orders cooled mode
     ["3", "2", "1"],
   );
 });
+
+test("extractJson ignores <think> reasoning blocks with braces before parsing real JSON", () => {
+  const output = "<think>Let me analyze {fake: true} and plan carefully.</think>\n```json\n{\"ok\": true, \"count\": 2}\n```";
+  assert.deepEqual(extractJson(output), { ok: true, count: 2 });
+});
+
+test("validateEndpointBaseUrl strips trailing /chat/completions suffix cleanly", () => {
+  const res = validateEndpointBaseUrl("https://api.evren.example/v1/chat/completions/");
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.url, "https://api.evren.example/v1");
+  }
+});

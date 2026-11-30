@@ -110,13 +110,21 @@ export function route<C = unknown>(name: string, handler: Handler<C>): Handler<C
         );
       }
       if (err instanceof AIError) {
-        console.error(`[api:${name}] ai_error kind=${err.kind} status=${err.status ?? "-"}`);
+        console.error(`[api:${name}] ai_error kind=${err.kind} status=${err.status ?? "-"} detail=${err.message}`);
         if (err.kind === "not_configured") return fail("AI_NOT_CONFIGURED", "The AI provider is not configured.");
-        if (err.kind === "invalid_response")
-          return fail("AI_INVALID_RESPONSE", "The AI returned an invalid response. Please try again.");
-        if (err.kind === "rate_limited")
-          return fail("RATE_LIMITED", "The AI provider is rate limiting requests. Please wait a moment.");
-        return fail("AI_UNAVAILABLE", "The AI service is temporarily unavailable. Please try again.");
+        if (err.kind === "invalid_response") {
+          return fail(
+            "AI_INVALID_RESPONSE",
+            err.message || "The AI returned an invalid response. Please try again.",
+          );
+        }
+        if (err.kind === "rate_limited") {
+          return fail(
+            "RATE_LIMITED",
+            err.message || "The AI provider is rate limiting requests. Please wait a moment.",
+          );
+        }
+        return fail("AI_UNAVAILABLE", err.message || "The AI service is temporarily unavailable. Please try again.");
       }
       if (err instanceof DbError) {
         console.error(`[api:${name}] db_error ${err.message}`);
