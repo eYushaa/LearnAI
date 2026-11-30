@@ -12,7 +12,7 @@ export async function generateLessonForNode(
   ctx: LearnerContext,
   weakAreas: string[],
 ): Promise<{ content: LessonContent; source: "ai" | "demo"; model: string | null }> {
-  if (!isAIConfigured()) {
+  if (!(await isAIConfigured())) {
     return {
       content: buildDemoLesson(node, ctx),
       source: "demo",

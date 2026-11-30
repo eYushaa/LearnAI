@@ -3,20 +3,25 @@
 import * as React from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Cpu, GitBranch, Sparkles } from "lucide-react";
+import { GitBranch, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/states";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
+import { AIModelsManager } from "@/components/settings/ai-models-manager";
 import { useI18n } from "@/lib/i18n/client";
+import type { PublicAIModelEndpoint } from "@/lib/ai/models-pure";
 
 export function SettingsView({
-  ai,
+  initialUserModels,
+  initialEnvModels,
   supabaseConfigured,
   libreTranslateConfigured,
 }: {
-  ai: { configured: boolean; host: string | null; model: string | null };
+  ai: { configured: boolean; host: string | null; model: string | null; totalModels: number };
+  initialUserModels: PublicAIModelEndpoint[];
+  initialEnvModels: PublicAIModelEndpoint[];
   supabaseConfigured: boolean;
   libreTranslateConfigured: boolean;
 }) {
@@ -57,32 +62,10 @@ export function SettingsView({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2">
-              <Cpu className="size-4 text-accent" />
-              {t.settings.aiStatusCard}
-            </CardTitle>
-            <Badge variant={ai.configured ? "success" : "warning"}>
-              {ai.configured ? t.settings.aiConnected : t.settings.aiDemoMode}
-            </Badge>
-          </div>
-          <CardDescription>{t.settings.aiEnvHint}</CardDescription>
-        </CardHeader>
-        {ai.configured && (
-          <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-            <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.settings.aiProviderHost}</p>
-              <p className="mt-0.5 font-mono text-xs text-foreground">{ai.host ?? "—"}</p>
-            </div>
-            <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
-              <p className="text-xs text-muted-foreground">{t.settings.aiModel}</p>
-              <p className="mt-0.5 font-mono text-xs text-foreground">{ai.model ?? "—"}</p>
-            </div>
-          </CardContent>
-        )}
-      </Card>
+      <AIModelsManager
+        initialUserModels={initialUserModels}
+        initialEnvModels={initialEnvModels}
+      />
 
       <Card>
         <CardHeader>

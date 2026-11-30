@@ -55,7 +55,7 @@ export async function performTranslation(
   input: TranslateInput,
   ctx: LearnerContext,
 ): Promise<TranslateOutput> {
-  const aiReady = isAIConfigured();
+  const aiReady = await isAIConfigured();
   const key = cacheKeyFor(input, aiReady);
 
   // Check baseline cache only when enrichment isn't requested or AI isn't needed;

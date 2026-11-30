@@ -5,7 +5,7 @@ import { isLibreTranslateConfigured } from "@/lib/translate/libretranslate";
 
 export const GET = route("system.status", async () => {
   return ok({
-    ai: describeAIProvider(),
+    ai: await describeAIProvider(),
     supabaseConfigured: isSupabaseConfigured(),
     libreTranslateConfigured: isLibreTranslateConfigured(),
   });

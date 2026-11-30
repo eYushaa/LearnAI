@@ -105,7 +105,7 @@ export async function refreshRecommendations(db: Db, ctx: LearnerContext): Promi
   }
 
   // If AI is configured and we have real evidence, let AI refine the wording while preserving exact href/basis facts.
-  if (isAIConfigured() && candidates.length > 0) {
+  if ((await isAIConfigured()) && candidates.length > 0) {
     try {
       const uiLang = isTr ? "Turkish" : "English";
       const { data } = await generateStructured({

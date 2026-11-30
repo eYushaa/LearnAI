@@ -18,6 +18,15 @@ import {
   stripHtml,
 } from "../lib/external/open-apis-pure.ts";
 import { deterministicUuid, signSignedPayload, verifySignedPayload } from "../lib/auth/demo-token.ts";
+import {
+  decryptUserModels,
+  encryptUserModels,
+  maskApiKey,
+  orderEndpointsByCooldown,
+  parseEnvModelEndpoints,
+  validateEndpointBaseUrl,
+  type AIModelEndpoint,
+} from "../lib/ai/models-pure.ts";
 import type { LearningNode, NodeProgress } from "../lib/types.ts";
 
 test("extractJson parses fenced, wrapped, and trailing-comma JSON", () => {
@@ -426,4 +435,88 @@ test("normalizeDatamuseResponse maps POS tags and verifies exact word match", ()
   assert.equal(entry.meanings[0]!.definitions[0]!.definition, "Lasting a very short time.");
   assert.equal(entry.meanings[1]!.partOfSpeech, "noun");
   assert.equal(normalizeDatamuseResponse("ephemeral", [{ word: "other", defs: ["n\tNope"] }]), null);
+});
+
+test("parseEnvModelEndpoints supports comma-separated, fallback, numbered providers, and deduplication", () => {
+  const endpoints = parseEnvModelEndpoints({
+    AI_BASE_URL: "https://openrouter.ai/api/v1/",
+    AI_API_KEY: "sk-primary-1234",
+    AI_MODEL: "model-a, model-b",
+    AI_FALLBACK_MODELS: "model-b, model-c",
+    AI_PROVIDER_2_LABEL: "Groq Backup",
+    AI_PROVIDER_2_BASE_URL: "https://api.groq.com/openai/v1",
+    AI_PROVIDER_2_API_KEY: "gsk-secret",
+    AI_PROVIDER_2_MODEL: "llama-3.3-70b",
+    AI_PROVIDERS_JSON: JSON.stringify([
+      { label: "JSON DeepSeek", baseUrl: "https://api.deepseek.com/v1", apiKey: "ds-1", model: "deepseek-chat" },
+    ]),
+  });
+
+  assert.equal(endpoints.length, 5);
+  assert.deepEqual(
+    endpoints.map((e) => `${e.baseUrl}|${e.model}`),
+    [
+      "https://openrouter.ai/api/v1|model-a",
+      "https://openrouter.ai/api/v1|model-b",
+      "https://openrouter.ai/api/v1|model-c",
+      "https://api.groq.com/openai/v1|llama-3.3-70b",
+      "https://api.deepseek.com/v1|deepseek-chat",
+    ],
+  );
+  assert.equal(endpoints[3]!.label, "Groq Backup");
+});
+
+test("encryptUserModels and decryptUserModels round-trip safely and reject tampering", () => {
+  const secret = "test-secret-123";
+  const models = [
+    {
+      id: "m1",
+      label: "Primary",
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "sk-secret-abcd",
+      model: "google/gemini-2.5-flash",
+      enabled: true,
+    },
+  ];
+  const token = encryptUserModels(models, secret);
+  assert.deepEqual(decryptUserModels(token, secret), models);
+  assert.deepEqual(decryptUserModels(token + "x", secret), []);
+  assert.deepEqual(decryptUserModels(token, "wrong-secret"), []);
+});
+
+test("validateEndpointBaseUrl allows valid URLs and blocks metadata/non-http hosts", () => {
+  assert.equal(validateEndpointBaseUrl("https://api.openai.com/v1/").ok, true);
+  assert.equal(validateEndpointBaseUrl("http://localhost:11434/v1").ok, true);
+  assert.equal(validateEndpointBaseUrl("http://169.254.169.254/latest").ok, false);
+  assert.equal(validateEndpointBaseUrl("http://metadata.google.internal").ok, false);
+  assert.equal(validateEndpointBaseUrl("file:///etc/passwd").ok, false);
+  assert.equal(maskApiKey("sk-1234567890abcd"), "sk-1…abcd");
+  assert.equal(maskApiKey("short"), "••••");
+  assert.equal(maskApiKey(""), null);
+});
+
+test("orderEndpointsByCooldown prioritizes healthy models and orders cooled models by soonest expiry", () => {
+  const mk = (id: string, model: string): AIModelEndpoint => ({
+    id,
+    label: id,
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: "k",
+    model,
+    enabled: true,
+    source: "user",
+  });
+  const m1 = mk("1", "m1");
+  const m2 = mk("2", "m2");
+  const m3 = mk("3", "m3");
+  const now = 10000;
+  const cooldowns = new Map<string, number>([
+    ["https://api.openai.com/v1|m1", now + 40000],
+    ["https://api.openai.com/v1|m2", now + 10000],
+  ]);
+
+  const ordered = orderEndpointsByCooldown([m1, m2, m3], cooldowns, now);
+  assert.deepEqual(
+    ordered.map((m) => m.id),
+    ["3", "2", "1"],
+  );
 });

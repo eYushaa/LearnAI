@@ -18,7 +18,7 @@ export async function generateTutorTurn(
   history: { role: "user" | "assistant"; content: string }[],
   userMessage: string,
 ): Promise<{ reply: string; meta: TutorMessageMeta }> {
-  if (!isAIConfigured()) {
+  if (!(await isAIConfigured())) {
     return buildDemoTutorReply(userMessage, mode, ctx);
   }
 

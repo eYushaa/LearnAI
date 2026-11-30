@@ -21,7 +21,7 @@ export interface GeneratedCurriculum {
 }
 
 export async function generateCurriculum(ctx: LearnerContext): Promise<GeneratedCurriculum> {
-  if (!isAIConfigured()) {
+  if (!(await isAIConfigured())) {
     const demo = buildDemoCurriculum(ctx);
     const nodes = normalizeCurriculumNodes(demo.nodes, 1);
     return {
@@ -69,7 +69,7 @@ export async function generateCurriculumUpdate(
   snapshot: unknown;
   source: "ai" | "demo";
 }> {
-  if (!isAIConfigured()) {
+  if (!(await isAIConfigured())) {
     const demo = buildDemoCurriculumUpdate(existingNodes, ctx, note);
     const nodes = mergeCurriculumUpdate(existingNodes, progress, demo.nodes, nextVersion);
     return {

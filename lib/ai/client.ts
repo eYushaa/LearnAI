@@ -1,8 +1,9 @@
 import "server-only";
 import type { ZodType, z } from "zod";
-import { getAIConfig, isAIConfigured, type AIConfig } from "./config";
-import { AIError } from "./errors";
+import { getAIConfig, getAllModelEndpoints, type AIConfig } from "./config";
+import { AIError, type AIErrorKind } from "./errors";
 import { extractJson } from "./json";
+import { endpointKey, orderEndpointsByCooldown, type AIModelEndpoint } from "./models-pure";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -17,16 +18,46 @@ export interface ChatOptions {
   json?: boolean;
   /** Short operation label for logs (never includes content). */
   operation: string;
+  /** Optional set of endpointKey strings to skip (e.g. after schema mismatch). */
+  excludeKeys?: Set<string>;
 }
 
 export interface ChatResult {
   content: string;
   model: string;
+  endpointKey?: string;
+  providerHost?: string | null;
+  usedFallback?: boolean;
   usage?: { promptTokens?: number; completionTokens?: number };
 }
 
-// Remember per-process when the provider rejects response_format so we stop sending it.
-const runtimeFlags = globalThis as unknown as { __lpJsonModeUnsupported?: boolean };
+export interface ModelTestResult {
+  ok: boolean;
+  latencyMs: number;
+  model: string;
+  status?: number;
+  errorKind?: AIErrorKind;
+  message: string;
+}
+
+const runtimeState = globalThis as unknown as {
+  __lpJsonModeUnsupportedMap?: Map<string, boolean>;
+  __lpAiCooldowns?: Map<string, number>;
+};
+
+function getJsonModeMap(): Map<string, boolean> {
+  if (!runtimeState.__lpJsonModeUnsupportedMap) {
+    runtimeState.__lpJsonModeUnsupportedMap = new Map();
+  }
+  return runtimeState.__lpJsonModeUnsupportedMap;
+}
+
+function getCooldownMap(): Map<string, number> {
+  if (!runtimeState.__lpAiCooldowns) {
+    runtimeState.__lpAiCooldowns = new Map();
+  }
+  return runtimeState.__lpAiCooldowns;
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,47 +68,110 @@ function backoff(attempt: number, retryAfterHeader: string | null): number {
   return Math.min(base + Math.random() * 300, 10000);
 }
 
+function computeCooldownMs(err: AIError): number {
+  const retryAfterRaw = (err as AIError & { retryAfter?: string | null }).retryAfter;
+  const retryAfter = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(retryAfter * 1000, 90000);
+  }
+  if (err.kind === "rate_limited") return 45000;
+  if (err.kind === "timeout" || err.kind === "network" || (err.status && err.status >= 500)) return 30000;
+  return 0;
+}
+
+function hostOf(baseUrl: string): string | null {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Calls `POST {AI_BASE_URL}/chat/completions` on any OpenAI-compatible
- * provider, with timeout, retry (429 / 5xx / network) and exponential backoff.
+ * Calls `POST {ep.baseUrl}/chat/completions` across the prioritized endpoint chain
+ * with automatic failover & cooldown whenever an endpoint is busy (429),
+ * overloaded (5xx), timed out, unreachable, or rejects JSON mode.
  */
 export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
-  if (!isAIConfigured()) throw new AIError("not_configured", "AI provider is not configured");
+  const { activeChain } = await getAllModelEndpoints();
+  const candidates = opts.excludeKeys
+    ? activeChain.filter((ep) => !opts.excludeKeys!.has(endpointKey(ep)))
+    : activeChain;
+
+  if (candidates.length === 0) {
+    throw new AIError("not_configured", "AI provider is not configured");
+  }
+
   const cfg = getAIConfig();
-  let useJsonMode = Boolean(opts.json && cfg.jsonMode && !runtimeFlags.__lpJsonModeUnsupported);
+  const jsonUnsupported = getJsonModeMap();
+  const cooldowns = getCooldownMap();
+  const ordered = orderEndpointsByCooldown(candidates, cooldowns);
+
+  const isMulti = ordered.length > 1;
+  const attemptsPerModel = isMulti ? 1 : cfg.maxRetries + 1;
+  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 25000) : cfg.timeoutMs;
+
   let lastError: AIError | null = null;
   const started = Date.now();
 
-  for (let attempt = 0; attempt <= cfg.maxRetries; attempt++) {
-    try {
-      const result = await requestOnce(cfg, opts, useJsonMode);
-      if (process.env.AI_DEBUG === "true") {
-        console.info(`[ai] op=${opts.operation} ok attempt=${attempt} ms=${Date.now() - started}`);
+  for (let idx = 0; idx < ordered.length; idx++) {
+    const ep = ordered[idx]!;
+    const key = endpointKey(ep);
+    let useJsonMode = Boolean(opts.json && cfg.jsonMode && !jsonUnsupported.get(key));
+
+    for (let attempt = 0; attempt < attemptsPerModel; attempt++) {
+      try {
+        const result = await requestOnce(ep, cfg, opts, useJsonMode, perModelTimeout);
+        cooldowns.delete(key);
+        if (process.env.AI_DEBUG === "true") {
+          console.info(
+            `[ai] op=${opts.operation} model=${ep.model} ok attempt=${attempt} fallback=${idx > 0} ms=${Date.now() - started}`,
+          );
+        }
+        return {
+          ...result,
+          endpointKey: key,
+          providerHost: hostOf(ep.baseUrl),
+          usedFallback: idx > 0,
+        };
+      } catch (err) {
+        const e =
+          err instanceof AIError ? err : new AIError("network", "Unknown AI client failure", undefined, true);
+        // Provider does not support response_format → retry this same endpoint immediately without it.
+        if (useJsonMode && e.kind === "upstream" && e.status === 400) {
+          jsonUnsupported.set(key, true);
+          useJsonMode = false;
+          attempt--;
+          continue;
+        }
+        lastError = e;
+        console.warn(
+          `[ai] op=${opts.operation} model=${ep.model} failed kind=${e.kind} status=${e.status ?? "-"} attempt=${attempt} failover=${idx + 1 < ordered.length}`,
+        );
+        if (!e.retryable || attempt === attemptsPerModel - 1) {
+          const cd = computeCooldownMs(e);
+          if (cd > 0) cooldowns.set(key, Date.now() + cd);
+          break;
+        }
+        await sleep(backoff(attempt, (e as AIError & { retryAfter?: string | null }).retryAfter ?? null));
       }
-      return result;
-    } catch (err) {
-      const e = err instanceof AIError ? err : new AIError("network", "Unknown AI client failure", undefined, true);
-      // Provider does not support response_format → retry immediately without it.
-      if (useJsonMode && e.kind === "upstream" && e.status === 400) {
-        runtimeFlags.__lpJsonModeUnsupported = true;
-        useJsonMode = false;
-        attempt--;
-        continue;
-      }
-      lastError = e;
-      console.warn(`[ai] op=${opts.operation} failed kind=${e.kind} status=${e.status ?? "-"} attempt=${attempt}`);
-      if (!e.retryable || attempt === cfg.maxRetries) break;
-      await sleep(backoff(attempt, (e as AIError & { retryAfter?: string | null }).retryAfter ?? null));
     }
   }
+
   throw lastError ?? new AIError("upstream", "AI request failed");
 }
 
-async function requestOnce(cfg: AIConfig, opts: ChatOptions, jsonMode: boolean): Promise<ChatResult> {
+async function requestOnce(
+  ep: AIModelEndpoint,
+  cfg: AIConfig,
+  opts: ChatOptions,
+  jsonMode: boolean,
+  timeoutMs: number,
+): Promise<ChatResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const body: Record<string, unknown> = {
-    model: cfg.model,
+    model: ep.model,
     messages: opts.messages,
     temperature: opts.temperature ?? cfg.temperature,
     max_tokens: opts.maxTokens ?? cfg.maxTokens,
@@ -86,12 +180,11 @@ async function requestOnce(cfg: AIConfig, opts: ChatOptions, jsonMode: boolean):
 
   let res: Response;
   try {
-    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    res = await fetch(`${ep.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
-        // Optional attribution headers used by some aggregators (e.g. OpenRouter); harmless elsewhere.
+        ...(ep.apiKey ? { Authorization: `Bearer ${ep.apiKey}` } : {}),
         "X-Title": "LinguaPath",
       },
       body: JSON.stringify(body),
@@ -106,14 +199,17 @@ async function requestOnce(cfg: AIConfig, opts: ChatOptions, jsonMode: boolean):
   }
 
   if (!res.ok) {
-    // Drain body without logging it (may echo user content).
     await res.text().catch(() => "");
     if (res.status === 429) {
-      const e = new AIError("rate_limited", "AI provider rate limit", 429, true) as AIError & { retryAfter?: string | null };
+      const e = new AIError("rate_limited", "AI provider rate limit", 429, true) as AIError & {
+        retryAfter?: string | null;
+      };
       e.retryAfter = res.headers.get("retry-after");
       throw e;
     }
-    if (res.status === 401 || res.status === 403) throw new AIError("upstream", "AI provider rejected credentials", res.status, false);
+    if (res.status === 401 || res.status === 403) {
+      throw new AIError("upstream", "AI provider rejected credentials", res.status, false);
+    }
     throw new AIError("upstream", "AI provider error", res.status, res.status >= 500 || res.status === 408);
   }
 
@@ -133,47 +229,106 @@ async function requestOnce(cfg: AIConfig, opts: ChatOptions, jsonMode: boolean):
   }
   return {
     content,
-    model: payload.model ?? cfg.model,
+    model: payload.model ?? ep.model,
     usage: { promptTokens: payload.usage?.prompt_tokens, completionTokens: payload.usage?.completion_tokens },
   };
 }
 
 /**
  * Requests a JSON response and validates it against a Zod schema.
- * On parse/validation failure it performs one controlled "repair" round,
- * sending the validation issues back to the model.
+ * Performs one controlled "repair" round on validation failure, and if a model
+ * still produces invalid JSON/schema while backup models exist, fails over to
+ * the next active model cleanly.
  */
 export async function generateStructured<S extends ZodType>(
   opts: Omit<ChatOptions, "json"> & { schema: S; repairAttempts?: number },
 ): Promise<{ data: z.infer<S>; model: string }> {
   const repairAttempts = opts.repairAttempts ?? 1;
-  const messages = [...opts.messages];
+  const { activeChain } = await getAllModelEndpoints();
+  const maxModelTries = Math.max(1, Math.min(3, activeChain.length));
+  const failedSchemaKeys = new Set<string>(opts.excludeKeys ?? []);
 
-  for (let round = 0; round <= repairAttempts; round++) {
-    const result = await chatCompletion({ ...opts, messages, json: true });
-    let parsed: unknown;
-    let problem: string;
-    try {
-      parsed = extractJson(result.content);
-      const validation = opts.schema.safeParse(parsed);
-      if (validation.success) return { data: validation.data, model: result.model };
-      problem = validation.error.issues
-        .slice(0, 12)
-        .map((i) => `- ${i.path.join(".") || "(root)"}: ${i.message}`)
-        .join("\n");
-    } catch {
-      problem = "- The response was not valid JSON.";
+  for (let modelTry = 0; modelTry < maxModelTries; modelTry++) {
+    const messages = [...opts.messages];
+    let lastEndpointKey: string | undefined;
+
+    for (let round = 0; round <= repairAttempts; round++) {
+      const result = await chatCompletion({
+        ...opts,
+        messages,
+        json: true,
+        excludeKeys: failedSchemaKeys,
+      });
+      lastEndpointKey = result.endpointKey;
+
+      let parsed: unknown;
+      let problem: string;
+      try {
+        parsed = extractJson(result.content);
+        const validation = opts.schema.safeParse(parsed);
+        if (validation.success) return { data: validation.data, model: result.model };
+        problem = validation.error.issues
+          .slice(0, 12)
+          .map((i) => `- ${i.path.join(".") || "(root)"}: ${i.message}`)
+          .join("\n");
+      } catch {
+        problem = "- The response was not valid JSON.";
+      }
+      console.warn(`[ai] op=${opts.operation} model=${result.model} schema_mismatch round=${round}`);
+      if (round < repairAttempts) {
+        messages.push(
+          { role: "assistant", content: result.content.slice(0, 6000) },
+          {
+            role: "user",
+            content: `Your previous response did not match the required JSON schema. Problems:\n${problem}\n\nReturn ONLY the corrected JSON object, with no commentary and no markdown fences.`,
+          },
+        );
+      }
     }
-    console.warn(`[ai] op=${opts.operation} schema_mismatch round=${round}`);
-    if (round < repairAttempts) {
-      messages.push(
-        { role: "assistant", content: result.content.slice(0, 6000) },
-        {
-          role: "user",
-          content: `Your previous response did not match the required JSON schema. Problems:\n${problem}\n\nReturn ONLY the corrected JSON object, with no commentary and no markdown fences.`,
-        },
-      );
+
+    if (lastEndpointKey && modelTry + 1 < maxModelTries) {
+      failedSchemaKeys.add(lastEndpointKey);
+      continue;
     }
+    break;
   }
+
   throw new AIError("invalid_response", "AI response failed schema validation");
+}
+
+/** Sends a minimal health-check prompt to verify a specific model endpoint. */
+export async function testModelEndpoint(ep: AIModelEndpoint): Promise<ModelTestResult> {
+  const started = Date.now();
+  const cfg = getAIConfig();
+  try {
+    const res = await requestOnce(
+      ep,
+      cfg,
+      {
+        operation: "settings.test",
+        messages: [{ role: "user", content: "Reply with OK." }],
+        maxTokens: 16,
+        temperature: 0,
+      },
+      false,
+      12000,
+    );
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      model: res.model,
+      status: 200,
+      message: "Connected successfully.",
+    };
+  } catch (err) {
+    const e = err instanceof AIError ? err : new AIError("network", "Could not reach endpoint");
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      model: ep.model,
+      status: e.status,
+      errorKind: e.kind,
+      message: e.message,
+    };
+  }
 }

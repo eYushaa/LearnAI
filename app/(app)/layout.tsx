@@ -29,7 +29,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     throw err;
   }
 
-  const [streak, vocabStats] = await Promise.all([
+  const [aiConfigured, streak, vocabStats] = await Promise.all([
+    isAIConfigured(),
     getStreak(db).catch(() => ({ userId: db.userId, current: 0, longest: 0, lastActiveDay: null })),
     countVocabularyStats(db).catch(() => ({ total: 0, due: 0, byStatus: { new: 0, learning: 0, review: 0, mastered: 0 } })),
   ]);
@@ -39,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       profile={profile}
       streakCurrent={streak.current}
       vocabDue={vocabStats.due}
-      aiConfigured={isAIConfigured()}
+      aiConfigured={aiConfigured}
       supabaseConfigured={isSupabaseConfigured()}
     >
       {children}

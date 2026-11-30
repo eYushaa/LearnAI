@@ -16,7 +16,7 @@ export async function gradeOpenExercises(
 ): Promise<ExerciseResult[]> {
   if (queue.length === 0) return [];
 
-  if (!isAIConfigured()) {
+  if (!(await isAIConfigured())) {
     return queue.map((q) => gradeDemoOpenAnswer(q.exercise, q.userText, ctx.profile.uiLocale));
   }
 
