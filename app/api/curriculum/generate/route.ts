@@ -1,6 +1,9 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, ok, parseBody, route } from "@/lib/api/http";
 import { getDb } from "@/lib/auth/session";
+import { DEMO_PROFILE_COOKIE, DEMO_PROGRESS_COOKIE, demoCookieOptions } from "@/lib/auth/demo-token";
+import { serializeDemoProfileCookie } from "@/lib/demo/cookie-state";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { cleanLine } from "@/lib/security/sanitize";
 import { updateProfile, upsertPreferences, getLearnerContext } from "@/lib/db/profile";
@@ -139,7 +142,23 @@ export const POST = route("curriculum.generate", async (req) => {
       db,
       nodes.map((n) => n.id),
     );
-    return ok({ path, ...computeNodeStates(nodes, progress, path.startingLevel) });
+    const payload = { path, ...computeNodeStates(nodes, progress, path.startingLevel) };
+    if (db.mode === "memory") {
+      const updatedCtx = await getLearnerContext(db);
+      const res = NextResponse.json({ data: payload });
+      if (updatedCtx.preferences) {
+        res.cookies.set(
+          DEMO_PROFILE_COOKIE,
+          serializeDemoProfileCookie(db.userId, updatedCtx.profile, updatedCtx.preferences),
+          demoCookieOptions(req),
+        );
+      }
+      if (body.reset) {
+        res.cookies.delete(DEMO_PROGRESS_COOKIE);
+      }
+      return res;
+    }
+    return ok(payload);
   } catch (err) {
     await finishJob(db, job.id, {
       status: "failed",

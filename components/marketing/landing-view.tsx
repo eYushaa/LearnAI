@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import * as React from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   BookMarked,
@@ -39,15 +38,13 @@ export function LandingView({
   supabaseConfigured: boolean;
 }) {
   const { t } = useI18n();
-  const router = useRouter();
   const [demoLoading, setDemoLoading] = React.useState(false);
 
   async function enterDemo() {
     setDemoLoading(true);
     try {
       await apiFetch("/api/auth/demo", { method: "POST" });
-      router.push("/dashboard");
-      router.refresh();
+      window.location.assign("/dashboard");
     } catch {
       toast.error(t.common.errors.generic);
     } finally {

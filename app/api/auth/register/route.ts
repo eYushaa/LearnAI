@@ -1,10 +1,17 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { ApiError, ok, parseBody, route } from "@/lib/api/http";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { registerDemoUser } from "@/lib/db/demo-auth";
+import {
+  hydrateDemoAccountsFromCookie,
+  registerDemoUser,
+  serializeDemoAccountsCookie,
+} from "@/lib/db/demo-auth";
+import { getMemoryStore } from "@/lib/db/memory";
 import { signDemoSession } from "@/lib/auth/session";
+import { DEMO_ACCOUNTS_COOKIE, demoCookieOptions } from "@/lib/auth/demo-token";
 import { DEMO_COOKIE } from "@/lib/supabase/middleware";
 import { getLocale } from "@/lib/i18n/server";
 
@@ -20,10 +27,12 @@ export const POST = route("auth.register", async (req) => {
 
   if (isSupabaseConfigured()) {
     const sb = await createSupabaseServerClient();
+    const origin = new URL(req.url).origin;
     const { data, error } = await sb.auth.signUp({
       email: body.email.trim(),
       password: body.password,
       options: {
+        emailRedirectTo: `${origin}/auth/callback`,
         data: { display_name: body.displayName?.trim() || body.email.split("@")[0] },
       },
     });
@@ -40,6 +49,10 @@ export const POST = route("auth.register", async (req) => {
     });
   }
 
+  const cookieStore = await cookies();
+  const store = getMemoryStore();
+  hydrateDemoAccountsFromCookie(store, cookieStore.get(DEMO_ACCOUNTS_COOKIE)?.value);
+
   const user = registerDemoUser({
     email: body.email,
     password: body.password,
@@ -47,15 +60,15 @@ export const POST = route("auth.register", async (req) => {
     uiLocale: locale,
   });
 
+  const opts = demoCookieOptions(req);
   const res = NextResponse.json({
     data: { userId: user.id, needsConfirmation: false, mode: "demo" as const },
   });
-  res.cookies.set(DEMO_COOKIE, signDemoSession(user.id), {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 60 * 60 * 24 * 14,
-  });
+  res.cookies.set(
+    DEMO_COOKIE,
+    signDemoSession({ id: user.id, email: user.email, displayName: user.displayName, uiLocale: locale }),
+    opts,
+  );
+  res.cookies.set(DEMO_ACCOUNTS_COOKIE, serializeDemoAccountsCookie(store), opts);
   return res;
 });

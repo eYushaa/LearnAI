@@ -11,6 +11,7 @@ import { scheduleReview } from "../lib/services/srs.ts";
 import { nextStreak } from "../lib/services/streak-pure.ts";
 import { gradeDeterministicExercise } from "../lib/services/grading-pure.ts";
 import { normalizeDictionaryResponse, normalizeOpenLibraryResponse } from "../lib/external/open-apis-pure.ts";
+import { deterministicUuid, signSignedPayload, verifySignedPayload } from "../lib/auth/demo-token.ts";
 import type { LearningNode, NodeProgress } from "../lib/types.ts";
 
 test("extractJson parses fenced, wrapped, and trailing-comma JSON", () => {
@@ -364,4 +365,13 @@ test("normalizeOpenLibraryResponse maps docs into OpenBookItem cards", () => {
   assert.equal(books[0]!.title, "Clean Architecture");
   assert.equal(books[0]!.coverUrl, "https://covers.openlibrary.org/b/id/99999-M.jpg");
   assert.equal(books[0]!.openLibraryUrl, "https://openlibrary.org/works/OL123W");
+});
+
+test("signSignedPayload verifies valid payloads, rejects tampering, and deterministicUuid is stable", () => {
+  const token = signSignedPayload({ id: "u1", email: "a@b.com" });
+  const parsed = verifySignedPayload<{ id: string; email: string }>(token);
+  assert.deepEqual(parsed, { id: "u1", email: "a@b.com" });
+  assert.equal(verifySignedPayload(token + "x"), null);
+  assert.equal(deterministicUuid("user1:path"), deterministicUuid("user1:path"));
+  assert.notEqual(deterministicUuid("user1:path"), deterministicUuid("user2:path"));
 });

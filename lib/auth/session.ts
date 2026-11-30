@@ -6,6 +6,18 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getMemoryStore, persistMemoryStore, type MemoryStore } from "@/lib/db/memory";
 import { DEMO_COOKIE } from "@/lib/supabase/middleware";
+import {
+  DEMO_ACCOUNT_EMAIL,
+  DEMO_ACCOUNTS_COOKIE,
+  DEMO_PROFILE_COOKIE,
+  DEMO_PROGRESS_COOKIE,
+  getDemoSecret,
+  signSignedPayload,
+  verifySignedPayload,
+} from "@/lib/auth/demo-token";
+import { ensureDemoUserInStore, hydrateDemoAccountsFromCookie } from "@/lib/db/demo-auth";
+import { hydrateDemoStoreFromCookies } from "@/lib/demo/cookie-state";
+import type { Locale } from "@/lib/types";
 
 export interface Session {
   userId: string;
@@ -18,46 +30,32 @@ export type Db =
   | { mode: "supabase"; sb: SupabaseClient; userId: string }
   | { mode: "memory"; store: MemoryStore; userId: string };
 
-/* --------------------------- demo session signing --------------------------- */
-
-const globalSecret = globalThis as unknown as { __lpDemoSecret?: string };
-function demoSecret(): string {
-  if (process.env.DEMO_SESSION_SECRET) return process.env.DEMO_SESSION_SECRET;
-  if (!globalSecret.__lpDemoSecret) {
-    // Stable per local checkout so sessions survive dev-server restarts.
-    globalSecret.__lpDemoSecret = crypto.createHash("sha256").update(`linguapath-demo:${process.cwd()}`).digest("hex");
-  }
-  return globalSecret.__lpDemoSecret;
+interface DemoSessionPayload {
+  id: string;
+  email: string;
+  displayName: string;
+  uiLocale?: Locale;
 }
 
-export function signDemoSession(userId: string): string {
-  const sig = crypto.createHmac("sha256", demoSecret()).update(userId).digest("base64url");
-  return `${userId}.${sig}`;
+export function signDemoSession(user: DemoSessionPayload): string {
+  return signSignedPayload(user);
 }
 
-function verifyDemoSession(value: string | undefined): string | null {
+function verifyDemoSession(value: string | undefined): DemoSessionPayload | null {
   if (!value) return null;
+  const structured = verifySignedPayload<DemoSessionPayload>(value);
+  if (structured?.id && structured?.email) return structured;
+
+  // Backwards-compatible check for legacy `userId.sig` cookie format.
   const idx = value.lastIndexOf(".");
   if (idx <= 0) return null;
   const userId = value.slice(0, idx);
-  const expected = signDemoSession(userId);
+  const expectedSig = crypto.createHmac("sha256", getDemoSecret()).update(userId).digest("base64url");
+  const expected = `${userId}.${expectedSig}`;
   const a = Buffer.from(value);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  return userId;
-}
-
-export function hashDemoPassword(password: string, salt = crypto.randomBytes(16).toString("hex")): string {
-  const hash = crypto.scryptSync(password, salt, 32).toString("hex");
-  return `${salt}:${hash}`;
-}
-
-export function verifyDemoPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(":");
-  if (!salt || !hash) return false;
-  const candidate = crypto.scryptSync(password, salt, 32);
-  const expected = Buffer.from(hash, "hex");
-  return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+  return { id: userId, email: DEMO_ACCOUNT_EMAIL, displayName: "Demo Learner", uiLocale: "tr" };
 }
 
 /* --------------------------------- session --------------------------------- */
@@ -69,12 +67,23 @@ export async function getSession(): Promise<Session | null> {
     if (error || !data.user) return null;
     return { userId: data.user.id, email: data.user.email ?? null, mode: "supabase" };
   }
+
   const cookieStore = await cookies();
-  const userId = verifyDemoSession(cookieStore.get(DEMO_COOKIE)?.value);
-  if (!userId) return null;
-  const user = getMemoryStore().users.find((u) => u.id === userId);
-  if (!user) return null;
-  return { userId, email: user.email, mode: "demo" };
+  const payload = verifyDemoSession(cookieStore.get(DEMO_COOKIE)?.value);
+  if (!payload) return null;
+
+  const store = getMemoryStore();
+  hydrateDemoAccountsFromCookie(store, cookieStore.get(DEMO_ACCOUNTS_COOKIE)?.value);
+  const user = ensureDemoUserInStore(store, payload);
+  hydrateDemoStoreFromCookies(
+    store,
+    user.id,
+    (name) => cookieStore.get(name)?.value,
+    DEMO_PROFILE_COOKIE,
+    DEMO_PROGRESS_COOKIE,
+  );
+
+  return { userId: user.id, email: user.email, mode: "demo" };
 }
 
 export class AuthError extends Error {

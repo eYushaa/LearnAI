@@ -2,6 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import type { Db } from "@/lib/auth/session";
 import { touchMemory } from "@/lib/auth/session";
+import { deterministicUuid } from "@/lib/auth/demo-token";
 import { ApiError, DbError } from "@/lib/api/http";
 import type {
   CurriculumVersion,
@@ -138,9 +139,10 @@ export async function createPathWithNodes(
     if (db.store.paths.some((p) => p.userId === db.userId && p.status === "active")) {
       throw new ApiError("CONFLICT", "An active learning path already exists.");
     }
+    const pathId = deterministicUuid(`${db.userId}:path`);
     const path: LearningPath = {
       ...input.path,
-      id: crypto.randomUUID(),
+      id: pathId,
       userId: db.userId,
       status: "active",
       currentVersion: 1,
@@ -149,7 +151,13 @@ export async function createPathWithNodes(
     };
     db.store.paths.push(path);
     for (const n of input.nodes) {
-      db.store.nodes.push({ ...n, id: crypto.randomUUID(), pathId: path.id, userId: db.userId, createdAt: now });
+      db.store.nodes.push({
+        ...n,
+        id: deterministicUuid(`${db.userId}:node:${n.key}`),
+        pathId: path.id,
+        userId: db.userId,
+        createdAt: now,
+      });
     }
     db.store.versions.push({
       id: crypto.randomUUID(),

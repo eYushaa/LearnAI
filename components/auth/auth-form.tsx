@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -20,7 +19,6 @@ export function AuthForm({
   nextPath?: string;
 }) {
   const { t } = useI18n();
-  const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [displayName, setDisplayName] = React.useState("");
@@ -52,12 +50,11 @@ export function AuthForm({
           setNotice(t.auth.checkEmail);
           return;
         }
-        router.push("/onboarding");
+        window.location.assign("/onboarding");
       } else {
         await apiFetch("/api/auth/login", { method: "POST", json: { email, password } });
-        router.push(nextPath.startsWith("/") ? nextPath : "/dashboard");
+        window.location.assign(nextPath.startsWith("/") ? nextPath : "/dashboard");
       }
-      router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "UNAUTHORIZED") {
         setError(t.auth.invalidCreds);
@@ -74,8 +71,7 @@ export function AuthForm({
     setDemoLoading(true);
     try {
       await apiFetch("/api/auth/demo", { method: "POST" });
-      router.push("/dashboard");
-      router.refresh();
+      window.location.assign("/dashboard");
     } catch (err) {
       setError(errorMessage(err, t));
     } finally {

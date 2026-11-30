@@ -1,6 +1,9 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, ok, parseBody, route } from "@/lib/api/http";
 import { getDb } from "@/lib/auth/session";
+import { DEMO_PROGRESS_COOKIE, demoCookieOptions } from "@/lib/auth/demo-token";
+import { serializeDemoProgressCookie } from "@/lib/demo/cookie-state";
 import { getActivePath, getNode, getNodes, getProgress, upsertProgress } from "@/lib/db/curriculum";
 import { getAttempt, markAttemptApplied } from "@/lib/db/lessons";
 import { logActivity } from "@/lib/db/activity";
@@ -77,12 +80,22 @@ export const POST = route<{ params: Promise<{ id: string }> }>("lessons.complete
       : "Review the lesson notes briefly and retry the exercises to pass the 65% threshold.";
   }
 
-  return ok({
+  const payload = {
     applied: true,
     passed: attempt.passed,
     newlyUnlocked,
     nextNode: afterStates.summary.nextNode,
     summary: afterStates.summary,
     revisionRecommendation,
-  });
+  };
+  if (db.mode === "memory") {
+    const res = NextResponse.json({ data: payload });
+    res.cookies.set(
+      DEMO_PROGRESS_COOKIE,
+      serializeDemoProgressCookie(db.userId, allNodes, afterProgress),
+      demoCookieOptions(req),
+    );
+    return res;
+  }
+  return ok(payload);
 });
