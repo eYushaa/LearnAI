@@ -66,9 +66,9 @@ export function errorMessage(err: unknown, t: Dictionary): string {
     case "AI_NOT_CONFIGURED":
       return e.aiNotConfigured;
     case "DATABASE_ERROR":
-      return e.database;
+      return err.message && err.message !== "A database error occurred." ? err.message : e.database;
     case "VALIDATION_ERROR":
-      return e.validation;
+      return err.message && err.message !== "Invalid request." ? err.message : e.validation;
     case "NOT_FOUND":
       return e.notFound;
     default:

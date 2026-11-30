@@ -57,7 +57,7 @@ export function AuthForm({
       }
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "UNAUTHORIZED") {
-        setError(t.auth.invalidCreds);
+        setError(err.message.toLowerCase().includes("confirm") ? t.auth.checkEmail : t.auth.invalidCreds);
       } else {
         setError(errorMessage(err, t));
       }

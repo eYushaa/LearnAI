@@ -37,10 +37,19 @@ export const POST = route("auth.register", async (req) => {
       },
     });
     if (error) {
-      if (error.message.toLowerCase().includes("already")) {
+      const msg = error.message || "Registration failed.";
+      const lower = msg.toLowerCase();
+      console.warn(`[auth.register] supabase error status=${error.status ?? "-"} code=${error.code ?? "-"}`);
+      if (lower.includes("already")) {
         throw new ApiError("CONFLICT", "An account with this email already exists.");
       }
-      throw new ApiError("VALIDATION_ERROR", error.message);
+      if (error.status === 429 || lower.includes("rate limit")) {
+        throw new ApiError("RATE_LIMITED", msg);
+      }
+      if (lower.includes("database error")) {
+        throw new ApiError("DATABASE_ERROR", msg);
+      }
+      throw new ApiError("VALIDATION_ERROR", msg);
     }
     return ok({
       userId: data.user?.id ?? null,

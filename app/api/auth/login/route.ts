@@ -25,10 +25,12 @@ export const POST = route("auth.login", async (req) => {
       password: body.password,
     });
     if (error || !data.user) {
-      if (error?.message?.toLowerCase().includes("confirm")) {
+      const msg = error?.message ?? "Invalid email or password.";
+      console.warn(`[auth.login] supabase error status=${error?.status ?? "-"} code=${error?.code ?? "-"}`);
+      if (msg.toLowerCase().includes("confirm")) {
         throw new ApiError("UNAUTHORIZED", "Please confirm your email address before signing in.");
       }
-      throw new ApiError("UNAUTHORIZED", "Invalid email or password.");
+      throw new ApiError("UNAUTHORIZED", msg);
     }
     return ok({ userId: data.user.id, email: data.user.email, mode: "supabase" as const });
   }
