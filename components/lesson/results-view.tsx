@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, RotateCw, Sparkles, XCircle } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Mascot } from "@/components/ui/mascot";
 import { useI18n } from "@/lib/i18n/client";
 import type { ExerciseResult, LessonAttempt, NodeWithState } from "@/lib/types";
 
@@ -31,30 +32,34 @@ export function ResultsView({
 
   return (
     <div className="space-y-5">
-      <Card>
+      <Card className={attempt.passed ? "overflow-hidden border-accent-lip" : "overflow-hidden"}>
+        {attempt.passed && <div className="h-2 w-full bg-accent" />}
         <CardContent className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              {attempt.passed ? (
-                <CheckCircle2 className="size-5 text-success" />
-              ) : (
-                <Sparkles className="size-5 text-accent" />
-              )}
-              <h2 className="text-lg font-semibold text-foreground">
-                {attempt.passed ? t.lesson.results.passedTitle : t.lesson.results.reviewTitle}
-              </h2>
+          <div className="flex items-center gap-4">
+            <Mascot size={62} mood={attempt.passed ? "celebrate" : "thinking"} />
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                {attempt.passed ? (
+                  <CheckCircle2 className="size-5 text-success" />
+                ) : (
+                  <Sparkles className="size-5 text-sky" />
+                )}
+                <h2 className="text-xl font-extrabold text-foreground">
+                  {attempt.passed ? t.lesson.results.passedTitle : t.lesson.results.reviewTitle}
+                </h2>
+              </div>
+              <p className="text-sm font-medium text-muted-foreground">{attempt.summary}</p>
             </div>
-            <p className="text-sm text-muted-foreground">{attempt.summary}</p>
           </div>
 
           <div className="flex items-center gap-4">
-            <div className="text-right">
-              <p className="text-[11px] text-muted-foreground">{t.lesson.results.scoreLabel}</p>
-              <p className="text-2xl font-semibold text-foreground">%{attempt.score}</p>
+            <div className="rounded-2xl border-2 border-border bg-surface-muted/50 px-4 py-2 text-center">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.lesson.results.scoreLabel}</p>
+              <p className="text-2xl font-extrabold text-accent">%{attempt.score}</p>
             </div>
-            <div className="text-right">
-              <p className="text-[11px] text-muted-foreground">{t.lesson.results.correctLabel}</p>
-              <p className="text-2xl font-semibold text-foreground">
+            <div className="rounded-2xl border-2 border-border bg-surface-muted/50 px-4 py-2 text-center">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.lesson.results.correctLabel}</p>
+              <p className="text-2xl font-extrabold text-sky">
                 {attempt.correctCount}/{attempt.totalCount}
               </p>
             </div>

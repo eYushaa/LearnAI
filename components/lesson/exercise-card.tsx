@@ -45,8 +45,8 @@ export function ExerciseCard({
       <CardContent className="space-y-3">
         {/* Multiple Choice */}
         {exercise.type === "multiple_choice" && (
-          <div className="grid gap-2">
-            {exercise.options.map((opt) => {
+          <div className="grid gap-2.5">
+            {exercise.options.map((opt, idx) => {
               const selected = value?.type === "multiple_choice" && value.choice === opt;
               return (
                 <button
@@ -54,13 +54,21 @@ export function ExerciseCard({
                   type="button"
                   onClick={() => onChange({ exerciseId: exercise.id, type: "multiple_choice", choice: opt })}
                   className={cn(
-                    "cursor-pointer rounded-lg border px-3.5 py-2.5 text-left text-sm transition-colors",
+                    "flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-b-4 px-4 py-3 text-left text-sm font-bold transition-all duration-100 active:translate-y-[2px] active:border-b-2",
                     selected
-                      ? "border-accent bg-accent-soft text-accent-soft-foreground font-medium"
+                      ? "border-sky bg-sky-soft text-sky-soft-foreground"
                       : "border-border bg-surface hover:bg-surface-muted",
                   )}
                 >
-                  {opt}
+                  <span
+                    className={cn(
+                      "flex size-6 shrink-0 items-center justify-center rounded-lg border-2 text-xs font-extrabold",
+                      selected ? "border-sky bg-sky text-white" : "border-border text-muted-foreground",
+                    )}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span>{opt}</span>
                 </button>
               );
             })}
@@ -98,7 +106,7 @@ export function ExerciseCard({
           return (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground">{t.lesson.orderingHint}</p>
-              <div className="min-h-[52px] rounded-lg border border-dashed border-border-strong bg-surface-muted/40 p-2.5 flex flex-wrap gap-1.5">
+              <div className="min-h-[56px] rounded-2xl border-2 border-dashed border-border-strong bg-surface-muted/40 p-3 flex flex-wrap gap-2">
                 {picked.map((tok, i) => (
                   <button
                     key={`${tok}-${i}`}
@@ -108,19 +116,19 @@ export function ExerciseCard({
                       next.splice(i, 1);
                       onChange({ exerciseId: exercise.id, type: "ordering", tokens: next });
                     }}
-                    className="cursor-pointer rounded-md border border-accent/40 bg-accent-soft px-2.5 py-1 text-sm font-medium text-accent-soft-foreground"
+                    className="cursor-pointer rounded-xl border-2 border-sky border-b-4 bg-sky-soft px-3 py-1.5 text-sm font-extrabold text-sky-soft-foreground active:translate-y-[2px] active:border-b-2"
                   >
                     {tok}
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {remaining.map((tok, i) => (
                   <button
                     key={`${tok}-rem-${i}`}
                     type="button"
                     onClick={() => onChange({ exerciseId: exercise.id, type: "ordering", tokens: [...picked, tok] })}
-                    className="cursor-pointer rounded-md border border-border bg-surface px-2.5 py-1 text-sm text-foreground hover:bg-surface-muted"
+                    className="cursor-pointer rounded-xl border-2 border-border border-b-4 bg-surface px-3 py-1.5 text-sm font-bold text-foreground hover:bg-surface-muted active:translate-y-[2px] active:border-b-2"
                   >
                     {tok}
                   </button>

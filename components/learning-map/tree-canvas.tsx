@@ -59,18 +59,18 @@ function InnerTree({
           animated: depCompleted && activeTarget,
           style: {
             stroke: completedEdge
-              ? "var(--success)"
+              ? "var(--gold)"
               : depCompleted && activeTarget
                 ? "var(--accent)"
                 : "var(--border-strong)",
-            strokeWidth: completedEdge || (depCompleted && activeTarget) ? 2 : 1.5,
+            strokeWidth: completedEdge || (depCompleted && activeTarget) ? 2.5 : 2,
           },
           markerEnd: {
             type: MarkerType.ArrowClosed,
             width: 14,
             height: 14,
             color: completedEdge
-              ? "var(--success)"
+              ? "var(--gold)"
               : depCompleted && activeTarget
                 ? "var(--accent)"
                 : "var(--border-strong)",

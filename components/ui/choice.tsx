@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/** Toggleable pill used for multi-select choices (goals, interests, preferences). */
+/** Tactile 3D toggleable pill used for multi-select choices. */
 export function ChoiceChip({
   selected,
   onToggle,
@@ -23,10 +23,10 @@ export function ChoiceChip({
       aria-pressed={selected}
       onClick={onToggle}
       className={cn(
-        "inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 [&_svg]:size-4",
+        "inline-flex cursor-pointer items-center gap-2 rounded-2xl border-2 border-b-4 px-3.5 py-2 text-sm font-bold transition-all duration-100 active:translate-y-[2px] active:border-b-2 [&_svg]:size-4",
         selected
-          ? "border-accent bg-accent-soft text-accent-soft-foreground shadow-xs"
-          : "border-border bg-surface text-foreground hover:border-border-strong hover:bg-surface-muted",
+          ? "border-sky bg-sky-soft text-sky-soft-foreground"
+          : "border-border bg-surface text-foreground hover:bg-surface-muted",
         className,
       )}
     >
@@ -36,7 +36,7 @@ export function ChoiceChip({
   );
 }
 
-/** Single-select card option. */
+/** Tactile 3D single-select card option. */
 export function OptionCard({
   selected,
   onSelect,
@@ -57,15 +57,17 @@ export function OptionCard({
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-lg border p-3 text-left transition-all duration-150",
+        "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-2xl border-2 border-b-4 p-3.5 text-left transition-all duration-100 active:translate-y-[2px] active:border-b-2",
         selected
-          ? "border-accent bg-accent-soft shadow-xs"
-          : "border-border bg-surface hover:border-border-strong hover:bg-surface-muted",
+          ? "border-sky bg-sky-soft"
+          : "border-border bg-surface hover:bg-surface-muted",
         className,
       )}
     >
-      <span className={cn("text-sm font-medium", selected ? "text-accent-soft-foreground" : "text-foreground")}>{title}</span>
-      {description && <span className="text-xs text-muted-foreground">{description}</span>}
+      <span className={cn("text-sm font-extrabold", selected ? "text-sky-soft-foreground" : "text-foreground")}>
+        {title}
+      </span>
+      {description && <span className="text-xs font-medium text-muted-foreground">{description}</span>}
     </button>
   );
 }

@@ -1,14 +1,23 @@
 "use client";
 
-import { CheckCircle2, Lock, Play } from "lucide-react";
+import { Award, Check, Lock, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n/client";
 import type { NodeWithState } from "@/lib/types";
 
+const STAGE_BANNERS = [
+  "bg-accent border-accent-lip text-white",
+  "bg-sky border-sky-lip text-white",
+  "bg-purple border-purple-lip text-white",
+  "bg-gold border-gold-lip text-foreground",
+];
+
+const S_OFFSETS = ["translate-x-0", "-translate-x-8", "-translate-x-12", "-translate-x-8", "translate-x-0", "translate-x-8", "translate-x-12", "translate-x-8"];
+
 /**
- * Dedicated mobile vertical learning path grouped by stage so small screens
- * never suffer from horizontal overflow or cramped zoomed-out diagrams.
+ * Duolingo-style mobile winding path grouped by colorful stage banners,
+ * with circular 3D medallions and zero horizontal overflow.
  */
 export function MobilePath({
   nodes,
@@ -17,7 +26,7 @@ export function MobilePath({
   nodes: NodeWithState[];
   onSelect: (node: NodeWithState) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const stages = [];
   const seen = new Map<string, { key: string; title: string; items: NodeWithState[] }>();
@@ -32,52 +41,88 @@ export function MobilePath({
   }
 
   return (
-    <div className="space-y-6">
-      {stages.map((stage, idx) => (
-        <section key={stage.key} className="space-y-3">
-          <div className="flex items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-surface font-mono text-xs font-semibold text-accent">
-              {idx + 1}
-            </span>
-            <h2 className="text-sm font-semibold text-foreground">{stage.title}</h2>
-          </div>
+    <div className="space-y-8 overflow-x-hidden pb-4">
+      {stages.map((stage, idx) => {
+        const bannerStyle = STAGE_BANNERS[idx % STAGE_BANNERS.length]!;
+        return (
+          <section key={stage.key} className="space-y-6">
+            {/* Duolingo-style Unit Banner */}
+            <div className={cn("rounded-2xl border-2 border-b-4 px-4 py-3.5 shadow-xs", bannerStyle)}>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider opacity-85">
+                {locale === "tr" ? `Bölüm ${idx + 1}` : `Section ${idx + 1}`}
+              </p>
+              <h2 className="mt-0.5 text-base font-extrabold leading-snug">{stage.title}</h2>
+            </div>
 
-          <div className="relative space-y-2.5 border-l border-border pl-4 ml-3">
-            {stage.items.map((node) => {
-              const isLocked = node.status === "locked";
-              const isDone = node.status === "completed";
-              const isActive = node.status === "in_progress" || node.status === "available";
-              return (
-                <button
-                  key={node.id}
-                  type="button"
-                  onClick={() => onSelect(node)}
-                  className={cn(
-                    "relative flex w-full cursor-pointer flex-col gap-1.5 rounded-xl border p-3.5 text-left transition-colors",
-                    isDone && "border-success/35 bg-surface",
-                    isActive && "border-accent/50 bg-surface shadow-xs",
-                    isLocked && "border-border bg-surface-muted/60 opacity-80",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-muted-foreground">{node.branchTitle}</span>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant={isDone ? "success" : isActive ? "accent" : "neutral"}>{node.difficulty}</Badge>
-                      {isDone && <CheckCircle2 className="size-4 text-success" />}
-                      {isActive && <Play className="size-3.5 text-accent" />}
-                      {isLocked && <Lock className="size-3.5 text-subtle-foreground" />}
+            {/* Winding S-curve vertical medallions */}
+            <div className="flex flex-col items-center gap-6">
+              {stage.items.map((node, itemIdx) => {
+                const isLocked = node.status === "locked";
+                const isDone = node.status === "completed";
+                const isPlayable = node.status === "in_progress" || node.status === "available";
+                const offset = S_OFFSETS[itemIdx % S_OFFSETS.length]!;
+
+                return (
+                  <div key={node.id} className={cn("flex flex-col items-center gap-2 transition-transform", offset)}>
+                    <div className="relative">
+                      {isPlayable && (
+                        <span className="animate-bounce-gentle pointer-events-none absolute -top-7 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-xl border-2 border-border bg-surface px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-accent shadow-xs">
+                          {node.status === "in_progress"
+                            ? locale === "tr"
+                              ? "DEVAM!"
+                              : "RESUME!"
+                            : locale === "tr"
+                              ? "BAŞLA!"
+                              : "START!"}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelect(node)}
+                        aria-label={node.title}
+                        className={cn(
+                          "flex size-[72px] cursor-pointer items-center justify-center rounded-full border-2 border-b-[6px] transition-all duration-100 active:translate-y-[3px] active:border-b-[3px]",
+                          isDone && "border-gold-lip bg-gold text-white",
+                          isPlayable && "animate-pulse-soft border-accent-lip bg-accent text-white",
+                          isLocked && "border-border-strong bg-surface-muted text-subtle-foreground",
+                        )}
+                      >
+                        {isDone ? (
+                          <Check className="size-8 stroke-[3]" />
+                        ) : isPlayable ? (
+                          node.type === "milestone" || node.type === "assessment" ? (
+                            <Award className="size-7" />
+                          ) : (
+                            <Play className="size-7 fill-white" />
+                          )
+                        ) : (
+                          <Lock className="size-6" />
+                        )}
+                      </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelect(node)}
+                      className="max-w-[200px] cursor-pointer text-center"
+                    >
+                      <p className="text-xs font-extrabold text-foreground leading-tight">{node.title}</p>
+                      <div className="mt-1 flex items-center justify-center gap-1">
+                        <Badge variant={isDone ? "warning" : isPlayable ? "accent" : "neutral"}>
+                          {node.difficulty}
+                        </Badge>
+                        <span className="text-[10px] font-bold text-muted-foreground">
+                          {t.common.lessonTypes[node.lessonType]}
+                        </span>
+                      </div>
+                    </button>
                   </div>
-                  <p className="text-sm font-semibold text-foreground">{node.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {t.common.lessonTypes[node.lessonType]} · {node.estimatedMinutes}m · {t.common.nodeStatus[node.status]}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

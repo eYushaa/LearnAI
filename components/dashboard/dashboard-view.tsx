@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Mascot } from "@/components/ui/mascot";
 import { Progress } from "@/components/ui/states";
 import { useI18n } from "@/lib/i18n/client";
 import { fmt } from "@/lib/i18n/config";
@@ -56,15 +57,15 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Calm Header */}
+      {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">{welcome}</h1>
-          <p className="text-sm text-muted-foreground">{t.dashboard.subtitle}</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-[30px]">{welcome}</h1>
+          <p className="text-sm font-medium text-muted-foreground">{t.dashboard.subtitle}</p>
         </div>
         {path && (
           <div className="flex items-center gap-2">
-            <Badge variant="outline">
+            <Badge variant="accent">
               {languageName(path.targetLanguage, locale)} · {overview.currentLevel}
             </Badge>
             <Button asChild variant="secondary" size="sm">
@@ -76,19 +77,20 @@ export function DashboardView({
         )}
       </div>
 
-      {/* Primary Row: Continue Learning + Daily Goal & Vocab */}
+      {/* Primary Row: Continue Learning Hero Banner + Daily Goal & Vocab */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-accent">
+        <Card className="overflow-hidden lg:col-span-2">
+          <div className="flex items-center justify-between gap-3 border-b-2 border-accent-lip bg-accent px-5 py-3 text-white">
+            <span className="text-xs font-extrabold uppercase tracking-wider">
               {t.dashboard.continueCard.eyebrow}
             </span>
-          </CardHeader>
-          <CardContent className="space-y-4">
+            <Mascot size={36} mood="happy" />
+          </div>
+          <CardContent className="space-y-4 pt-5">
             {!path ? (
               <div className="space-y-3 py-2">
-                <h2 className="text-lg font-semibold text-foreground">{t.dashboard.continueCard.noPathTitle}</h2>
-                <p className="text-sm text-muted-foreground">{t.dashboard.continueCard.noPathDesc}</p>
+                <h2 className="text-lg font-extrabold text-foreground">{t.dashboard.continueCard.noPathTitle}</h2>
+                <p className="text-sm font-medium text-muted-foreground">{t.dashboard.continueCard.noPathDesc}</p>
                 <Button asChild variant="accent">
                   <Link href="/onboarding">
                     <Sparkles /> {t.path.startOnboarding}
@@ -98,30 +100,30 @@ export function DashboardView({
             ) : summary?.nextNode ? (
               <>
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="accent">{summary.nextNode.difficulty}</Badge>
                       <Badge variant="neutral">{t.common.lessonTypes[summary.nextNode.lessonType]}</Badge>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs font-bold text-muted-foreground">
                         {fmt(t.common.time.minutes, { n: summary.nextNode.estimatedMinutes })}
                       </span>
                     </div>
-                    <h2 className="text-lg font-semibold text-foreground">{summary.nextNode.title}</h2>
-                    <p className="text-sm text-muted-foreground">{summary.nextNode.description}</p>
+                    <h2 className="text-xl font-extrabold text-foreground">{summary.nextNode.title}</h2>
+                    <p className="text-sm font-medium text-muted-foreground">{summary.nextNode.description}</p>
                   </div>
-                  <Button asChild variant="accent" className="shrink-0">
+                  <Button asChild size="lg" variant="accent" className="shrink-0">
                     <Link href={`/lessons/${summary.nextNode.id}`}>
-                      <Play />
+                      <Play className="fill-current" />
                       {summary.nextNode.status === "in_progress"
                         ? t.dashboard.continueCard.continueCta
                         : t.dashboard.continueCard.startCta}
                     </Link>
                   </Button>
                 </div>
-                <div className="space-y-1.5 border-t border-border pt-4">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <div className="space-y-2 border-t-2 border-border pt-4">
+                  <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
                     <span>{path.title}</span>
-                    <span className="font-medium text-foreground">
+                    <span className="font-extrabold text-foreground">
                       {summary.completedNodes}/{summary.totalNodes} ({summary.percent}%)
                     </span>
                   </div>
@@ -132,9 +134,9 @@ export function DashboardView({
               <div className="space-y-3 py-2">
                 <div className="flex items-center gap-2 text-success">
                   <CheckCircle2 className="size-5" />
-                  <h2 className="text-lg font-semibold text-foreground">{t.dashboard.continueCard.allDoneTitle}</h2>
+                  <h2 className="text-lg font-extrabold text-foreground">{t.dashboard.continueCard.allDoneTitle}</h2>
                 </div>
-                <p className="text-sm text-muted-foreground">{t.dashboard.continueCard.allDoneDesc}</p>
+                <p className="text-sm font-medium text-muted-foreground">{t.dashboard.continueCard.allDoneDesc}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild variant="secondary" size="sm">
                     <Link href="/path">{t.dashboard.continueCard.openPath}</Link>
@@ -153,18 +155,18 @@ export function DashboardView({
           <Card>
             <CardContent className="space-y-3 pt-5">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-foreground">{t.dashboard.dailyGoal.title}</span>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
-                  <Flame className="size-3.5" />
+                <span className="text-sm font-extrabold text-foreground">{t.dashboard.dailyGoal.title}</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-extrabold text-flame">
+                  <Flame className="size-3.5 fill-flame" />
                   {fmt(t.dashboard.statsCard.daysUnit, { n: overview.streakCurrent })}
                 </span>
               </div>
               <Progress value={goalPct} label={t.dashboard.dailyGoal.title} />
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
                 <span>
                   {fmt(t.dashboard.dailyGoal.progress, { done: overview.todayMinutes, goal: dailyGoalMinutes })}
                 </span>
-                {goalDone && <span className="font-medium text-success">{t.dashboard.dailyGoal.completed}</span>}
+                {goalDone && <span className="font-extrabold text-success">{t.dashboard.dailyGoal.completed}</span>}
               </div>
             </CardContent>
           </Card>
@@ -173,10 +175,10 @@ export function DashboardView({
             <CardContent className="flex h-full flex-col justify-between gap-3 pt-5">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-foreground">{t.dashboard.vocabCard.title}</span>
-                  <BookMarked className="size-4 text-muted-foreground" />
+                  <span className="text-sm font-extrabold text-foreground">{t.dashboard.vocabCard.title}</span>
+                  <BookMarked className="size-4 text-flame" />
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   {overview.vocabDue > 0
                     ? fmt(t.dashboard.vocabCard.dueCount, { n: overview.vocabDue })
                     : t.dashboard.vocabCard.noneDue}
@@ -192,34 +194,34 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Compact Stats Row */}
+      {/* Tactile Stats Row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card>
           <CardContent className="pt-4">
-            <p className="text-xs text-muted-foreground">{t.dashboard.statsCard.streak}</p>
-            <p className="mt-1 text-xl font-semibold text-foreground">
+            <p className="text-xs font-bold text-muted-foreground">{t.dashboard.statsCard.streak}</p>
+            <p className="mt-1 text-2xl font-extrabold text-flame">
               {fmt(t.dashboard.statsCard.daysUnit, { n: overview.streakCurrent })}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <p className="text-xs text-muted-foreground">{t.dashboard.statsCard.completion}</p>
-            <p className="mt-1 text-xl font-semibold text-foreground">%{overview.curriculumPercent}</p>
+            <p className="text-xs font-bold text-muted-foreground">{t.dashboard.statsCard.completion}</p>
+            <p className="mt-1 text-2xl font-extrabold text-accent">%{overview.curriculumPercent}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <p className="text-xs text-muted-foreground">{t.dashboard.statsCard.accuracy}</p>
-            <p className="mt-1 text-xl font-semibold text-foreground">
+            <p className="text-xs font-bold text-muted-foreground">{t.dashboard.statsCard.accuracy}</p>
+            <p className="mt-1 text-2xl font-extrabold text-sky">
               {overview.exerciseAccuracy !== null ? `%${overview.exerciseAccuracy}` : "—"}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <p className="text-xs text-muted-foreground">{t.dashboard.statsCard.totalTime}</p>
-            <p className="mt-1 text-xl font-semibold text-foreground">{formatMinutes(overview.totalMinutes, locale)}</p>
+            <p className="text-xs font-bold text-muted-foreground">{t.dashboard.statsCard.totalTime}</p>
+            <p className="mt-1 text-2xl font-extrabold text-purple">{formatMinutes(overview.totalMinutes, locale)}</p>
           </CardContent>
         </Card>
       </div>

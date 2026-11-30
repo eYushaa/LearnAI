@@ -13,7 +13,7 @@ export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5 text-muted-foreground",
+        "inline-flex h-10 items-center gap-1 rounded-2xl border-2 border-border bg-surface-muted p-1 text-muted-foreground",
         className,
       )}
       {...props}
@@ -25,7 +25,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-all hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-foreground data-[state=active]:shadow-xs cursor-pointer [&_svg]:size-3.5",
+        "inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-[13px] font-bold transition-all hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-sky-soft-foreground data-[state=active]:shadow-xs cursor-pointer [&_svg]:size-3.5",
         className,
       )}
       {...props}

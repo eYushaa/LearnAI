@@ -76,11 +76,12 @@ export function PathView({
 
   return (
     <div className="space-y-5">
-      {/* Compact Learning Map Header */}
-      <Card>
+      {/* Duolingo-style Learning Map Header */}
+      <Card className="overflow-hidden">
+        <div className="h-2 w-full bg-accent" />
         <CardContent className="space-y-4 pt-5">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="accent">{languageName(path.targetLanguage, locale)}</Badge>
                 <Badge variant="outline">
@@ -89,8 +90,8 @@ export function PathView({
                 <Badge variant="neutral">{fmt(t.path.stats.version, { v: path.currentVersion })}</Badge>
                 <Badge variant="neutral">{t.common.source[path.source]}</Badge>
               </div>
-              <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">{path.title}</h1>
-              <p className="text-sm text-muted-foreground">{path.description}</p>
+              <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">{path.title}</h1>
+              <p className="text-sm font-medium text-muted-foreground">{path.description}</p>
             </div>
 
             <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => setUpdateOpen(true)}>
@@ -99,24 +100,24 @@ export function PathView({
             </Button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
-            <div>
-              <p className="text-[11px] text-muted-foreground">{t.path.stats.progress}</p>
-              <p className="text-sm font-semibold text-foreground">%{summary.percent}</p>
+          <div className="grid grid-cols-2 gap-3 border-t-2 border-border pt-4 sm:grid-cols-4">
+            <div className="rounded-xl bg-surface-muted/60 px-3 py-2">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.path.stats.progress}</p>
+              <p className="text-base font-extrabold text-accent-soft-foreground">%{summary.percent}</p>
             </div>
-            <div>
-              <p className="text-[11px] text-muted-foreground">{t.path.stats.level}</p>
-              <p className="text-sm font-semibold text-foreground">{summary.currentLevel}</p>
+            <div className="rounded-xl bg-surface-muted/60 px-3 py-2">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.path.stats.level}</p>
+              <p className="text-base font-extrabold text-sky">{summary.currentLevel}</p>
             </div>
-            <div>
-              <p className="text-[11px] text-muted-foreground">{t.path.stats.completed}</p>
-              <p className="text-sm font-semibold text-foreground">
+            <div className="rounded-xl bg-surface-muted/60 px-3 py-2">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.path.stats.completed}</p>
+              <p className="text-base font-extrabold text-foreground">
                 {summary.completedNodes} / {summary.totalNodes}
               </p>
             </div>
-            <div>
-              <p className="text-[11px] text-muted-foreground">{t.path.stats.remaining}</p>
-              <p className="text-sm font-semibold text-foreground">
+            <div className="rounded-xl bg-surface-muted/60 px-3 py-2">
+              <p className="text-[11px] font-bold text-muted-foreground">{t.path.stats.remaining}</p>
+              <p className="text-base font-extrabold text-foreground">
                 {formatMinutes(summary.remainingMinutes, locale)}
               </p>
             </div>
@@ -125,17 +126,17 @@ export function PathView({
           <Progress value={summary.percent} label={path.title} />
 
           {/* Legend */}
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-success" />
+              <span className="size-3 rounded-full bg-gold" />
               {t.path.legend.completed}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-accent" />
+              <span className="size-3 rounded-full bg-accent" />
               {t.path.legend.available} / {t.path.legend.in_progress}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-border-strong" />
+              <span className="size-3 rounded-full bg-border-strong" />
               {t.path.legend.locked}
             </span>
           </div>
