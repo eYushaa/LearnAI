@@ -144,9 +144,8 @@ export function lessonPrompt(node: LearningNode, ctx: LearnerContext, weakAreas:
   const native = languageNameEn(ctx.profile.nativeLanguage ?? "tr");
   const target = languageNameEn(ctx.profile.targetLanguage ?? "en");
   const explainLang = ctx.preferences?.explanationLanguage === "target" ? target : native;
-  const isDetailed = ctx.preferences?.lessonLength === "detailed";
-  const sectionCount = isDetailed ? 3 : 2;
-  const exerciseCount = isDetailed ? 5 : 4;
+  const sectionCount = 2;
+  const exerciseCount = 4;
 
   return [
     {
@@ -155,7 +154,7 @@ export function lessonPrompt(node: LearningNode, ctx: LearnerContext, weakAreas:
 Rules:
 - Explanations and prompts should be in ${explainLang}, while target examples, dialogues, and vocabulary terms are in ${target}.
 - Weave the learner's interests into examples and reinforce weakAreas if listed.
-- Keep output concise: include ${sectionCount} study sections (max 5 items in vocabulary sections) and ${exerciseCount} varied exercises.
+- Keep output concise and fast: include ${sectionCount} short study sections (max 4 items in vocabulary sections) and ${exerciseCount} varied exercises. Keep intro, summary, explanations, and examples brief (1 short sentence each).
 - IMPORTANT: Keep EVERY section and exercise object FLAT at the top level (never wrap inside a nested key like "multiple_choice": {...} or "data": {...}).
 - Valid section "kind" values: "vocabulary" (items: [{term,translation,definition,example}]), "explanation" (body, examples:[{text,translation?}]), "reading" (text, glossary:[{term,meaning}]), "dialogue" (situation, lines:[{speaker,text,translation?}]), "mistakes" (items:[{wrong,right,why}]), "tip" (body). All sections also require "heading".
 - Valid exercise "type" values (flat fields: "id", "type", "skill", "topic", "prompt", "explanation"):

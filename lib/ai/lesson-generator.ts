@@ -24,8 +24,8 @@ export async function generateLessonForNode(
     operation: "lesson.generate",
     messages: lessonPrompt(node, ctx, weakAreas),
     schema: LessonContentSchema,
-    maxTokens: 4096,
-    totalBudgetMs: 54000,
+    maxTokens: 3000,
+    totalBudgetMs: 55000,
   });
 
   // Ensure answerIndex is always within bounds of options and IDs are unique.
