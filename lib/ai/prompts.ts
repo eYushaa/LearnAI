@@ -102,8 +102,7 @@ Rules:
 - Organize across 1 or 2 meaningful branches (e.g. main + interest branch) and mix types ("lesson", "challenge", "milestone") and lessonTypes ("vocabulary", "grammar", "reading", "translation", "conversation", "writing", "challenge").
 - dependencies must reference ONLY keys listed in Previous units or earlier units in this stage. First unit of Stage 1 must have dependencies: [].
 - Write branchTitle, title, description, and objectives (1-3 concise items) in ${uiLang}.
-- Return ONLY valid JSON (use these exact camelCase property names, including "key" on every node):
-  { "nodes": [{ "key": string, "stageKey": string, "stageTitle": string, "branchKey": string, "branchTitle": string, "title": string, "description": string, "type": "lesson"|"challenge"|"milestone"|"review"|"assessment", "lessonType": "vocabulary"|"grammar"|"reading"|"translation"|"conversation"|"writing"|"challenge", "category": string, "difficulty": CEFR, "order": number, "dependencies": string[], "objectives": string[], "estimatedMinutes": number }] }`,
+- Return ONLY valid JSON: { "nodes": [{ key, stageKey, stageTitle, branchKey, branchTitle, title, description, type, lessonType, category, difficulty, order, dependencies, objectives, estimatedMinutes }] }`,
     },
     {
       role: "user" as const,
@@ -145,30 +144,28 @@ export function lessonPrompt(node: LearningNode, ctx: LearnerContext, weakAreas:
   const native = languageNameEn(ctx.profile.nativeLanguage ?? "tr");
   const target = languageNameEn(ctx.profile.targetLanguage ?? "en");
   const explainLang = ctx.preferences?.explanationLanguage === "target" ? target : native;
-  const exerciseCount = ctx.preferences?.lessonLength === "detailed" ? 7 : 5;
+  const isDetailed = ctx.preferences?.lessonLength === "detailed";
+  const sectionCount = isDetailed ? 3 : 2;
+  const exerciseCount = isDetailed ? 5 : 4;
 
   return [
     {
       role: "system" as const,
-      content: `You are LinguaPath's lesson author creating a custom lesson in ${target} for a ${native} speaker at CEFR ${node.difficulty}.
+      content: `You are LinguaPath's lesson author creating a concise, high-signal custom lesson in ${target} for a ${native} speaker at CEFR ${node.difficulty}.
 Rules:
-- Explanations and prompts should be in ${explainLang}, while target examples, sentences, dialogues, and vocabulary terms are in ${target}.
-- Infuse the learner's interests into every example, reading passage, and dialogue.
-- If weakAreas are listed, reinforce them naturally in examples and exercises.
-- Include 2 to 4 study sections choosing from these exact section shapes:
-  * { "kind": "vocabulary", "heading": string, "items": [{ "term": string, "translation": string, "definition": string, "example": string, "partOfSpeech"?: string }] }
-  * { "kind": "explanation", "heading": string, "body": string, "examples": [{ "text": string, "translation"?: string }] }
-  * { "kind": "reading", "heading": string, "text": string, "glossary": [{ "term": string, "meaning": string }] }
-  * { "kind": "dialogue", "heading": string, "situation": string, "lines": [{ "speaker": string, "text": string, "translation"?: string }] }
-  * { "kind": "mistakes", "heading": string, "items": [{ "wrong": string, "right": string, "why": string }] }
-  * { "kind": "tip", "heading": string, "body": string }
-- Include ${exerciseCount} varied exercises. Every exercise MUST have { "id": "ex_1", "type": ..., "skill": "vocabulary"|"grammar"|"reading"|"translation"|"writing"|"conversation", "topic": string, "prompt": string, "explanation": string } plus type-specific fields:
-  * "multiple_choice": { "options": string[] (3-5), "answerIndex": number (0..options.length-1) }
-  * "fill_blank": { "sentence": string (use ___), "answers": string[], "hint"?: string }
-  * "ordering": { "tokens": string[] (3-16 words in correct order) }
-  * "matching": { "pairs": [{ "left": string, "right": string }] (3-6 pairs) }
-  * "translation": { "direction": "to_target"|"to_native", "source": string, "reference": string }
-  * "open_response": { "mode": "writing"|"conversation", "context"?: string, "sampleAnswer": string, "minWords": number }
+- Explanations and prompts should be in ${explainLang}, while target examples, dialogues, and vocabulary terms are in ${target}.
+- Weave the learner's interests into examples and reinforce weakAreas if listed.
+- Keep output concise: include ${sectionCount} study sections (max 5 items in vocabulary sections) and ${exerciseCount} varied exercises.
+- IMPORTANT: Keep EVERY section and exercise object FLAT at the top level (never wrap inside a nested key like "multiple_choice": {...} or "data": {...}).
+- Valid section "kind" values: "vocabulary" (items: [{term,translation,definition,example}]), "explanation" (body, examples:[{text,translation?}]), "reading" (text, glossary:[{term,meaning}]), "dialogue" (situation, lines:[{speaker,text,translation?}]), "mistakes" (items:[{wrong,right,why}]), "tip" (body). All sections also require "heading".
+- Valid exercise "type" values (flat fields: "id", "type", "skill", "topic", "prompt", "explanation"):
+  { "id":"ex_1", "type":"multiple_choice", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "options":["A","B","C"], "answerIndex":0 }
+  { "id":"ex_2", "type":"fill_blank", "skill":"grammar", "topic":"core", "prompt":"...", "explanation":"...", "sentence":"We ___ code.", "answers":["write"] }
+  { "id":"ex_3", "type":"ordering", "skill":"grammar", "topic":"core", "prompt":"...", "explanation":"...", "tokens":["We","write","clean","code"] }
+  { "id":"ex_4", "type":"matching", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "pairs":[{"left":"a","right":"1"},{"left":"b","right":"2"},{"left":"c","right":"3"}] }
+  { "id":"ex_5", "type":"translation", "skill":"translation", "topic":"core", "prompt":"...", "explanation":"...", "direction":"to_target", "source":"...", "reference":"..." }
+  { "id":"ex_6", "type":"open_response", "skill":"writing", "topic":"core", "prompt":"...", "explanation":"...", "mode":"writing", "sampleAnswer":"...", "minWords":10 }
+- Valid "skill": "vocabulary"|"grammar"|"reading"|"translation"|"writing"|"conversation".
 - Return ONLY valid JSON (no markdown fences, no commentary):
   { "title": string, "intro": string, "lessonType": "vocabulary"|"grammar"|"reading"|"translation"|"conversation"|"writing"|"challenge", "estimatedMinutes": number, "sections": [...], "exercises": [...], "summary": string }`,
     },

@@ -752,3 +752,48 @@ test("LessonContentSchema coerces choices, words, and {term, definition} aliases
   assert.equal(coerced.exercises[1]!.type === "ordering" && coerced.exercises[1]!.tokens.length, 4);
   assert.equal(coerced.exercises[2]!.type === "matching" && coerced.exercises[2]!.pairs[0]!.left, "log");
 });
+
+test("LessonContentSchema unwraps nested section and exercise objects", () => {
+  const unwrapped = LessonContentSchema.parse({
+    title: "Nested Test Lesson",
+    lessonType: "vocabulary",
+    sections: [
+      {
+        vocabulary: {
+          heading: "Core Terms",
+          items: [{ term: "latency", translation: "gecikme", definition: "delay", example: "Low latency matters." }],
+        },
+      },
+    ],
+    exercises: [
+      {
+        multiple_choice: {
+          id: "ex_1",
+          type: "multiple_choice",
+          prompt: "Pick latency meaning",
+          options: ["Speed", "Delay", "Bandwidth"],
+          answerIndex: 1,
+        },
+      },
+      {
+        id: "ex_2",
+        type: "fill_blank",
+        fill_blank: {
+          prompt: "Complete sentence",
+          sentence: "Reduce network ___.",
+          answers: ["latency"],
+        },
+      },
+      {
+        ordering: {
+          prompt: "Order words",
+          tokens: ["Check", "the", "server", "logs"],
+        },
+      },
+    ],
+  });
+  assert.equal(unwrapped.sections[0]!.kind, "vocabulary");
+  assert.equal(unwrapped.exercises[0]!.type === "multiple_choice" && unwrapped.exercises[0]!.options[1], "Delay");
+  assert.equal(unwrapped.exercises[1]!.type === "fill_blank" && unwrapped.exercises[1]!.answers[0], "latency");
+  assert.equal(unwrapped.exercises[2]!.type === "ordering" && unwrapped.exercises[2]!.tokens.length, 4);
+});

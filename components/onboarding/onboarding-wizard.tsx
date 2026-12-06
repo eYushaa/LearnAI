@@ -510,7 +510,7 @@ export function OnboardingWizard({
                                       </span>
                                     )}
                                     {ls.status === "error" && (
-                                      <span className="truncate font-semibold text-danger">
+                                      <span className="truncate font-semibold text-danger" title={ls.error}>
                                         {t.onboarding.lessonStatusFailed}
                                       </span>
                                     )}

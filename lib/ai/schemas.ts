@@ -390,6 +390,46 @@ function coerceOptionStrings(raw: unknown, max = 5): string[] {
   return out;
 }
 
+const SECTION_WRAPPER_KEYS = ["vocabulary", "explanation", "reading", "dialogue", "mistakes", "tip"] as const;
+const EXERCISE_WRAPPER_KEYS = [
+  "multiple_choice",
+  "fill_blank",
+  "ordering",
+  "matching",
+  "translation",
+  "open_response",
+  "mcq",
+  "order",
+  "match",
+] as const;
+
+/**
+ * Flattens nested LLM outputs like `{ multiple_choice: { id, options, answerIndex } }`
+ * or `{ id, type: "fill_blank", fill_blank: { sentence, answers } }` into one object.
+ */
+function unwrapNestedObject(
+  obj: Record<string, unknown>,
+  wrapperKeys: readonly string[],
+  typeField: "kind" | "type",
+): Record<string, unknown> {
+  const candidates = [...wrapperKeys, "data", "details", "payload", "config"];
+  let current: Record<string, unknown> = { ...obj };
+
+  for (const key of candidates) {
+    const nested = current[key];
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const rest = { ...current };
+      delete rest[key];
+      current = { ...rest, ...(nested as Record<string, unknown>) };
+      if (!strVal(current[typeField]) && (wrapperKeys as readonly string[]).includes(key)) {
+        current[typeField] = key;
+      }
+      break;
+    }
+  }
+  return current;
+}
+
 function coerceLessonPayload(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const r = raw as Record<string, unknown>;
@@ -404,7 +444,7 @@ function coerceLessonPayload(raw: unknown): unknown {
   const coercedSections = Array.isArray(r.sections)
     ? r.sections.map((sec) => {
         if (!sec || typeof sec !== "object") return sec;
-        const s = sec as Record<string, unknown>;
+        const s = unwrapNestedObject(sec as Record<string, unknown>, SECTION_WRAPPER_KEYS, "kind");
         const kind = strVal(s.kind ?? s.type).toLowerCase();
         const heading = (strVal(s.heading ?? s.title) || kind || "Study").slice(0, 120);
 
@@ -516,7 +556,7 @@ function coerceLessonPayload(raw: unknown): unknown {
   const coercedExercises = Array.isArray(r.exercises)
     ? r.exercises.map((ex, idx) => {
         if (!ex || typeof ex !== "object") return ex;
-        const e = ex as Record<string, unknown>;
+        const e = unwrapNestedObject(ex as Record<string, unknown>, EXERCISE_WRAPPER_KEYS, "type");
         const exType = coerceExerciseType(e.type);
         const id = strVal(e.id) || `ex_${idx + 1}`;
         const topic = strVal(e.topic) || "core";

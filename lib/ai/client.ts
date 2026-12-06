@@ -139,7 +139,6 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
 
   const isMulti = ordered.length > 1;
   const attemptsPerModel = isMulti ? 1 : cfg.maxRetries + 1;
-  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 28000) : cfg.timeoutMs;
 
   let lastError: AIError | null = null;
   const failures: string[] = [];
@@ -150,6 +149,7 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
     const remainingMs = deadline - Date.now();
     if (remainingMs < 3500) break;
 
+    const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, idx === 0 ? 45000 : 25000) : cfg.timeoutMs;
     const ep = ordered[idx]!;
     const key = endpointKey(ep);
     let useJsonMode = Boolean(opts.json && cfg.jsonMode && !jsonUnsupported.get(key));
