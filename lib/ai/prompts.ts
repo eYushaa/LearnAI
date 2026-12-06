@@ -102,7 +102,8 @@ Rules:
 - Organize across 1 or 2 meaningful branches (e.g. main + interest branch) and mix types ("lesson", "challenge", "milestone") and lessonTypes ("vocabulary", "grammar", "reading", "translation", "conversation", "writing", "challenge").
 - dependencies must reference ONLY keys listed in Previous units or earlier units in this stage. First unit of Stage 1 must have dependencies: [].
 - Write branchTitle, title, description, and objectives (1-3 concise items) in ${uiLang}.
-- Return ONLY valid JSON: { "nodes": [{ key, stageKey, stageTitle, branchKey, branchTitle, title, description, type, lessonType, category, difficulty, order, dependencies, objectives, estimatedMinutes }] }`,
+- Return ONLY valid JSON (use these exact camelCase property names, including "key" on every node):
+  { "nodes": [{ "key": string, "stageKey": string, "stageTitle": string, "branchKey": string, "branchTitle": string, "title": string, "description": string, "type": "lesson"|"challenge"|"milestone"|"review"|"assessment", "lessonType": "vocabulary"|"grammar"|"reading"|"translation"|"conversation"|"writing"|"challenge", "category": string, "difficulty": CEFR, "order": number, "dependencies": string[], "objectives": string[], "estimatedMinutes": number }] }`,
     },
     {
       role: "user" as const,

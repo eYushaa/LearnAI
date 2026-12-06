@@ -18,7 +18,7 @@ import {
   stripHtml,
 } from "../lib/external/open-apis-pure.ts";
 import { deterministicUuid, signSignedPayload, verifySignedPayload } from "../lib/auth/demo-token.ts";
-import { CurriculumOutlineSchema, CurriculumStageUnitsSchema } from "../lib/ai/schemas.ts";
+import { CurriculumOutlineSchema, CurriculumStageUnitsSchema, LessonContentSchema } from "../lib/ai/schemas.ts";
 import {
   decryptUserModels,
   encryptUserModels,
@@ -646,4 +646,67 @@ test("CurriculumOutlineSchema and CurriculumStageUnitsSchema validate staged gen
     ],
   });
   assert.equal(stageUnits.nodes.length, 2);
+});
+
+test("CurriculumStageUnitsSchema and LessonContentSchema coerce LLM aliases and snake_case keys", () => {
+  const coercedStage = CurriculumStageUnitsSchema.parse({
+    units: [
+      {
+        id: "s1_u1",
+        stage_key: "stage_1",
+        stage_title: "Basics",
+        title: "Security Vocabulary",
+        lesson_type: "vocab",
+        estimated_minutes: 10,
+      },
+      {
+        title: "Incident Briefings",
+        lesson_type: "speaking",
+        dependencies: "s1_u1",
+      },
+    ],
+  });
+  assert.equal(coercedStage.nodes[0]!.key, "s1_u1");
+  assert.equal(coercedStage.nodes[0]!.lessonType, "vocabulary");
+  assert.equal(coercedStage.nodes[1]!.key, "incident_briefings");
+  assert.equal(coercedStage.nodes[1]!.lessonType, "conversation");
+  assert.deepEqual(coercedStage.nodes[1]!.dependencies, ["s1_u1"]);
+
+  const coercedLesson = LessonContentSchema.parse({
+    title: "Phishing Alerts",
+    lesson_type: "vocab",
+    sections: [
+      {
+        kind: "explanation",
+        heading: "Key Concept",
+        body: "Always verify sender domains carefully.",
+      },
+    ],
+    exercises: [
+      {
+        type: "multiple_choice",
+        skill: "vocab",
+        prompt: "Pick the safe habit",
+        options: ["Click links", "Verify sender", "Ignore updates"],
+        answer_index: 1,
+      },
+      {
+        type: "fill_blank",
+        prompt: "Complete the rule",
+        sentence: "Always ___ URLs.",
+        answers: ["verify"],
+      },
+      {
+        type: "translation",
+        prompt: "Translate to English",
+        direction: "native_to_target",
+        source: "Şifreyi sıfırla.",
+        reference: "Reset the password.",
+      },
+    ],
+  });
+  assert.equal(coercedLesson.lessonType, "vocabulary");
+  assert.equal(coercedLesson.exercises[0]!.id, "ex_1");
+  assert.equal(coercedLesson.exercises[0]!.type === "multiple_choice" && coercedLesson.exercises[0]!.answerIndex, 1);
+  assert.equal(coercedLesson.exercises[2]!.type === "translation" && coercedLesson.exercises[2]!.direction, "to_target");
 });

@@ -6,7 +6,109 @@ export const NodeTypeSchema = z.enum(NODE_TYPES);
 export const LessonTypeSchema = z.enum(LESSON_TYPES);
 export const SkillSchema = z.enum(["vocabulary", "grammar", "reading", "translation", "writing", "conversation"]);
 
-export const CurriculumNodeSchema = z.object({
+type CefrCode = (typeof CEFR_LEVELS)[number];
+
+function strVal(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function asciiSlug(text: string, fallback: string): string {
+  const s = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+  return s.length >= 2 ? s : fallback;
+}
+
+function coerceCefr(val: unknown, fallback: CefrCode = "B1"): CefrCode {
+  if (typeof val !== "string") return fallback;
+  const m = val.toUpperCase().match(/\b(A1|A2|B1|B2|C1|C2)\b/);
+  return (m?.[1] as CefrCode | undefined) ?? fallback;
+}
+
+function coerceNodeType(val: unknown): (typeof NODE_TYPES)[number] {
+  const s = strVal(val).toLowerCase();
+  if ((NODE_TYPES as readonly string[]).includes(s)) return s as (typeof NODE_TYPES)[number];
+  if (s === "quiz" || s === "test" || s === "exam") return "assessment";
+  return "lesson";
+}
+
+function coerceLessonType(val: unknown): (typeof LESSON_TYPES)[number] {
+  const s = strVal(val).toLowerCase();
+  if ((LESSON_TYPES as readonly string[]).includes(s)) return s as (typeof LESSON_TYPES)[number];
+  if (s === "vocab" || s === "words") return "vocabulary";
+  if (s === "speaking" || s === "listening" || s === "dialogue" || s === "dialog") return "conversation";
+  if (s === "quiz" || s === "test") return "challenge";
+  return "vocabulary";
+}
+
+function coerceSkill(val: unknown): "vocabulary" | "grammar" | "reading" | "translation" | "writing" | "conversation" {
+  const s = strVal(val).toLowerCase();
+  if (s === "vocabulary" || s === "vocab" || s === "words") return "vocabulary";
+  if (s === "grammar") return "grammar";
+  if (s === "reading") return "reading";
+  if (s === "translation" || s === "translate") return "translation";
+  if (s === "writing") return "writing";
+  if (s === "conversation" || s === "speaking" || s === "listening" || s === "dialogue") return "conversation";
+  return "vocabulary";
+}
+
+function coerceStringArray(val: unknown, max: number): string[] {
+  if (Array.isArray(val)) {
+    return val
+      .map((x) => (typeof x === "string" ? x.trim() : ""))
+      .filter(Boolean)
+      .slice(0, max);
+  }
+  if (typeof val === "string" && val.trim()) {
+    return [val.trim()];
+  }
+  return [];
+}
+
+function coerceCurriculumNode(raw: unknown, idx = 0): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const r = raw as Record<string, unknown>;
+  const title = strVal(r.title ?? r.name ?? r.heading);
+  const key =
+    strVal(r.key ?? r.id ?? r.nodeKey ?? r.node_key ?? r.unitKey ?? r.unit_key ?? r.slug) ||
+    (title ? asciiSlug(title, `unit_${idx + 1}`) : `unit_${idx + 1}`);
+  const stageKey = strVal(r.stageKey ?? r.stage_key ?? r.stage) || "stage_1";
+  const stageTitle = strVal(r.stageTitle ?? r.stage_title) || "Stage 1";
+  const branchKey = strVal(r.branchKey ?? r.branch_key ?? r.branch) || "main";
+  const branchTitle = strVal(r.branchTitle ?? r.branch_title) || "Core";
+  const rawDesc = strVal(r.description ?? r.summary ?? r.desc) || title || key;
+  const description = rawDesc.length >= 4 ? rawDesc.slice(0, 400) : `${rawDesc} unit`.slice(0, 400);
+  const category = strVal(r.category ?? r.topic) || branchKey || "general";
+  const orderNum = Number(r.order ?? r.index ?? idx + 1);
+  const order = Number.isFinite(orderNum) ? Math.max(1, Math.min(200, Math.round(orderNum))) : idx + 1;
+  const minsNum = Number(r.estimatedMinutes ?? r.estimated_minutes ?? r.duration ?? r.minutes ?? 15);
+  const estimatedMinutes = Number.isFinite(minsNum) ? Math.max(5, Math.min(90, Math.round(minsNum))) : 15;
+  const rawObjs = coerceStringArray(r.objectives ?? r.goals, 6).filter((o) => o.length >= 2);
+  const objectives = rawObjs.length > 0 ? rawObjs : [description.slice(0, 200)];
+
+  return {
+    ...r,
+    key: key.slice(0, 80),
+    stageKey: stageKey.slice(0, 60),
+    stageTitle: (stageTitle.length >= 2 ? stageTitle : `${stageTitle} 1`).slice(0, 120),
+    branchKey: branchKey.slice(0, 60),
+    branchTitle: (branchTitle.length >= 2 ? branchTitle : `${branchTitle} Core`).slice(0, 120),
+    title: (title || key).slice(0, 120),
+    description,
+    type: coerceNodeType(r.type),
+    lessonType: coerceLessonType(r.lessonType ?? r.lesson_type),
+    category: category.slice(0, 60),
+    difficulty: coerceCefr(r.difficulty ?? r.level ?? r.cefr, "B1"),
+    order,
+    dependencies: coerceStringArray(r.dependencies ?? r.prereqs ?? r.prerequisites, 8),
+    objectives,
+    estimatedMinutes,
+  };
+}
+
+const BaseCurriculumNodeSchema = z.object({
   key: z.string().min(2).max(80),
   stageKey: z.string().min(1).max(60),
   stageTitle: z.string().min(2).max(120),
@@ -24,6 +126,8 @@ export const CurriculumNodeSchema = z.object({
   estimatedMinutes: z.number().int().min(5).max(90),
 });
 
+export const CurriculumNodeSchema = z.preprocess((val) => coerceCurriculumNode(val, 0), BaseCurriculumNodeSchema);
+
 export const CurriculumStagePlanSchema = z.object({
   stageKey: z.string().min(1).max(60),
   stageTitle: z.string().min(2).max(120),
@@ -32,30 +136,89 @@ export const CurriculumStagePlanSchema = z.object({
   branchHint: z.string().min(1).max(120),
 });
 
-export const CurriculumOutlineSchema = z.object({
-  title: z.string().min(3).max(140),
-  description: z.string().min(8).max(500),
-  startingLevel: CefrSchema,
-  targetLevel: CefrSchema,
-  estimatedDays: z.number().int().min(7).max(730),
-  stages: z.array(CurriculumStagePlanSchema).min(2).max(4),
-});
+function coerceOutlinePayload(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const r = raw as Record<string, unknown>;
+  const estDaysNum = Number(r.estimatedDays ?? r.estimated_days ?? 45);
+  const estimatedDays = Number.isFinite(estDaysNum) ? Math.max(7, Math.min(730, Math.round(estDaysNum))) : 45;
+  const rawStages = Array.isArray(r.stages) ? r.stages : [];
+  const stages = rawStages.map((s, idx) => {
+    if (!s || typeof s !== "object") return s;
+    const st = s as Record<string, unknown>;
+    const stageTitle = strVal(st.stageTitle ?? st.stage_title ?? st.title) || `Stage ${idx + 1}`;
+    const stageKey = strVal(st.stageKey ?? st.stage_key ?? st.key) || `stage_${idx + 1}`;
+    const focusRaw = strVal(st.focus ?? st.description) || stageTitle;
+    const focus = focusRaw.length >= 4 ? focusRaw.slice(0, 300) : `${focusRaw} focus`.slice(0, 300);
+    return {
+      stageKey: stageKey.slice(0, 60),
+      stageTitle: stageTitle.slice(0, 120),
+      focus,
+      difficulty: coerceCefr(st.difficulty ?? st.level ?? r.targetLevel ?? r.target_level, "B1"),
+      branchHint: (strVal(st.branchHint ?? st.branch_hint ?? st.branch) || "main").slice(0, 120),
+    };
+  });
 
-export const CurriculumStageUnitsSchema = z.object({
-  nodes: z.array(CurriculumNodeSchema).min(2).max(6),
-});
+  const title = strVal(r.title ?? r.name) || "Personalized Path";
+  const rawDesc = strVal(r.description ?? r.summary) || title;
+  const description = rawDesc.length >= 8 ? rawDesc.slice(0, 500) : `${rawDesc} curriculum`.slice(0, 500);
+
+  return {
+    ...r,
+    title: title.slice(0, 140),
+    description,
+    startingLevel: coerceCefr(r.startingLevel ?? r.starting_level, "A2"),
+    targetLevel: coerceCefr(r.targetLevel ?? r.target_level, "B2"),
+    estimatedDays,
+    stages,
+  };
+}
+
+export const CurriculumOutlineSchema = z.preprocess(
+  coerceOutlinePayload,
+  z.object({
+    title: z.string().min(3).max(140),
+    description: z.string().min(8).max(500),
+    startingLevel: CefrSchema,
+    targetLevel: CefrSchema,
+    estimatedDays: z.number().int().min(7).max(730),
+    stages: z.array(CurriculumStagePlanSchema).min(2).max(4),
+  }),
+);
+
+function coerceStageUnitsPayload(raw: unknown): unknown {
+  if (Array.isArray(raw)) {
+    return { nodes: raw.map((item, idx) => coerceCurriculumNode(item, idx)) };
+  }
+  if (!raw || typeof raw !== "object") return raw;
+  const r = raw as Record<string, unknown>;
+  const list = r.nodes ?? r.units ?? r.lessons ?? r.items ?? r.modules;
+  if (!Array.isArray(list)) return raw;
+  return {
+    nodes: list.map((item, idx) => coerceCurriculumNode(item, idx)),
+  };
+}
+
+export const CurriculumStageUnitsSchema = z.preprocess(
+  coerceStageUnitsPayload,
+  z.object({
+    nodes: z.array(BaseCurriculumNodeSchema).min(2).max(6),
+  }),
+);
 
 export type CurriculumStagePlan = z.infer<typeof CurriculumStagePlanSchema>;
 export type CurriculumOutline = z.infer<typeof CurriculumOutlineSchema>;
 
-export const CurriculumOutputSchema = z.object({
-  title: z.string().min(3).max(140),
-  description: z.string().min(8).max(500),
-  startingLevel: CefrSchema,
-  targetLevel: CefrSchema,
-  estimatedDays: z.number().int().min(7).max(730),
-  nodes: z.array(CurriculumNodeSchema).min(6).max(36),
-});
+export const CurriculumOutputSchema = z.preprocess(
+  coerceStageUnitsPayload,
+  z.object({
+    title: z.string().min(3).max(140),
+    description: z.string().min(8).max(500),
+    startingLevel: CefrSchema,
+    targetLevel: CefrSchema,
+    estimatedDays: z.number().int().min(7).max(730),
+    nodes: z.array(BaseCurriculumNodeSchema).min(6).max(36),
+  }),
+);
 
 export const CurriculumUpdateOutputSchema = z.object({
   reason: z.string().min(4).max(300),
@@ -200,15 +363,100 @@ const ExerciseSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export const LessonContentSchema = z.object({
-  title: z.string().min(2).max(140),
-  intro: z.string().min(6).max(500),
-  lessonType: LessonTypeSchema,
-  estimatedMinutes: z.number().int().min(5).max(90).default(12),
-  sections: z.array(LessonSectionSchema).min(1).max(6),
-  exercises: z.array(ExerciseSchema).min(3).max(10),
-  summary: z.string().min(6).max(500),
-});
+function coerceLessonPayload(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const r = raw as Record<string, unknown>;
+  const title = strVal(r.title ?? r.name) || "Lesson";
+  const rawIntro = strVal(r.intro ?? r.introduction ?? r.description ?? r.overview) || title;
+  const intro = rawIntro.length >= 6 ? rawIntro.slice(0, 500) : `${rawIntro} overview`.slice(0, 500);
+  const rawSummary = strVal(r.summary ?? r.conclusion ?? r.takeaway) || intro;
+  const summary = rawSummary.length >= 6 ? rawSummary.slice(0, 500) : `${rawSummary} summary`.slice(0, 500);
+  const minsNum = Number(r.estimatedMinutes ?? r.estimated_minutes ?? r.duration ?? 12);
+  const estimatedMinutes = Number.isFinite(minsNum) ? Math.max(5, Math.min(90, Math.round(minsNum))) : 12;
+
+  const sections = Array.isArray(r.sections)
+    ? r.sections.map((sec) => {
+        if (!sec || typeof sec !== "object") return sec;
+        const s = sec as Record<string, unknown>;
+        if (s.kind === "vocabulary" && Array.isArray(s.items)) {
+          return {
+            ...s,
+            items: s.items.map((it) => {
+              if (!it || typeof it !== "object") return it;
+              const v = it as Record<string, unknown>;
+              return {
+                ...v,
+                partOfSpeech: v.partOfSpeech ?? v.part_of_speech,
+                exampleTranslation: v.exampleTranslation ?? v.example_translation,
+              };
+            }),
+          };
+        }
+        return s;
+      })
+    : r.sections;
+
+  const exercises = Array.isArray(r.exercises)
+    ? r.exercises.map((ex, idx) => {
+        if (!ex || typeof ex !== "object") return ex;
+        const e = ex as Record<string, unknown>;
+        const id = strVal(e.id) || `ex_${idx + 1}`;
+        const topic = strVal(e.topic) || "core";
+        const explanation = strVal(e.explanation) || "Review the lesson example.";
+        const base = {
+          ...e,
+          id: id.slice(0, 40),
+          skill: coerceSkill(e.skill),
+          topic: topic.slice(0, 80),
+          explanation: (explanation.length >= 2 ? explanation : `${explanation}.`).slice(0, 500),
+        } as Record<string, unknown>;
+
+        if (e.type === "multiple_choice") {
+          const opts = Array.isArray(e.options) ? e.options : [];
+          const rawIdx = Number(e.answerIndex ?? e.answer_index ?? 0);
+          const safeIdx =
+            opts.length > 0 && Number.isFinite(rawIdx)
+              ? Math.max(0, Math.min(opts.length - 1, Math.round(rawIdx)))
+              : 0;
+          base.answerIndex = safeIdx;
+        } else if (e.type === "translation") {
+          const dir = strVal(e.direction).toLowerCase();
+          base.direction = dir === "to_native" || dir === "target_to_native" ? "to_native" : "to_target";
+        } else if (e.type === "open_response") {
+          const mode = strVal(e.mode).toLowerCase();
+          base.mode = mode === "conversation" || mode === "dialogue" ? "conversation" : "writing";
+          base.sampleAnswer = strVal(e.sampleAnswer ?? e.sample_answer) || "Sample response";
+          const mw = Number(e.minWords ?? e.min_words ?? 10);
+          base.minWords = Number.isFinite(mw) ? Math.max(3, Math.min(80, Math.round(mw))) : 10;
+        }
+        return base;
+      })
+    : r.exercises;
+
+  return {
+    ...r,
+    title: (title.length >= 2 ? title : `${title} Lesson`).slice(0, 140),
+    intro,
+    lessonType: coerceLessonType(r.lessonType ?? r.lesson_type),
+    estimatedMinutes,
+    sections,
+    exercises,
+    summary,
+  };
+}
+
+export const LessonContentSchema = z.preprocess(
+  coerceLessonPayload,
+  z.object({
+    title: z.string().min(2).max(140),
+    intro: z.string().min(6).max(500),
+    lessonType: LessonTypeSchema,
+    estimatedMinutes: z.number().int().min(5).max(90).default(12),
+    sections: z.array(LessonSectionSchema).min(1).max(6),
+    exercises: z.array(ExerciseSchema).min(3).max(10),
+    summary: z.string().min(6).max(500),
+  }),
+);
 
 export const FeedbackBatchSchema = z.object({
   items: z.array(
