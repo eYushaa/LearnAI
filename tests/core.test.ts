@@ -710,3 +710,45 @@ test("CurriculumStageUnitsSchema and LessonContentSchema coerce LLM aliases and 
   assert.equal(coercedLesson.exercises[0]!.type === "multiple_choice" && coercedLesson.exercises[0]!.answerIndex, 1);
   assert.equal(coercedLesson.exercises[2]!.type === "translation" && coercedLesson.exercises[2]!.direction, "to_target");
 });
+
+test("LessonContentSchema coerces choices, words, and {term, definition} aliases", () => {
+  const coerced = LessonContentSchema.parse({
+    title: "Network Alerts",
+    lessonType: "vocabulary",
+    sections: [
+      {
+        kind: "vocabulary",
+        heading: "Terms",
+        words: [
+          { word: "firewall", meaning: "güvenlik duvarı", example: "Check the firewall logs." },
+        ],
+      },
+    ],
+    exercises: [
+      {
+        type: "mcq",
+        prompt: "Choose the firewall action",
+        choices: ["Allow all", "Block port", "Delete OS"],
+        correctAnswer: "Block port",
+      },
+      {
+        type: "order",
+        prompt: "Order the sentence",
+        words: ["Inspect", "every", "alert", "carefully"],
+      },
+      {
+        type: "match",
+        prompt: "Match terms",
+        pairs: [
+          { term: "log", definition: "kayıt" },
+          { term: "port", definition: "bağlantı noktası" },
+          { term: "patch", definition: "yama" },
+        ],
+      },
+    ],
+  });
+  assert.equal(coerced.sections[0]!.kind === "vocabulary" && coerced.sections[0]!.items[0]!.term, "firewall");
+  assert.equal(coerced.exercises[0]!.type === "multiple_choice" && coerced.exercises[0]!.answerIndex, 1);
+  assert.equal(coerced.exercises[1]!.type === "ordering" && coerced.exercises[1]!.tokens.length, 4);
+  assert.equal(coerced.exercises[2]!.type === "matching" && coerced.exercises[2]!.pairs[0]!.left, "log");
+});

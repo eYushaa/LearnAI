@@ -363,6 +363,33 @@ const ExerciseSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+function coerceExerciseType(val: unknown): string {
+  const s = strVal(val).toLowerCase().replace(/[\s-]+/g, "_");
+  if (s === "mcq" || s === "multiplechoice" || s === "choice") return "multiple_choice";
+  if (s === "fill_in_the_blank" || s === "fill_in_blank" || s === "blank" || s === "cloze") return "fill_blank";
+  if (s === "order" || s === "word_order" || s === "reorder" || s === "sentence_order") return "ordering";
+  if (s === "match" || s === "pairs") return "matching";
+  if (s === "translate") return "translation";
+  if (s === "open" || s === "writing" || s === "free_response" || s === "essay") return "open_response";
+  return s;
+}
+
+function coerceOptionStrings(raw: unknown, max = 5): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && item.trim()) {
+      out.push(item.trim().slice(0, 200));
+    } else if (item && typeof item === "object") {
+      const o = item as Record<string, unknown>;
+      const t = strVal(o.text ?? o.label ?? o.value ?? o.option ?? o.choice);
+      if (t) out.push(t.slice(0, 200));
+    }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 function coerceLessonPayload(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const r = raw as Record<string, unknown>;
@@ -374,64 +401,215 @@ function coerceLessonPayload(raw: unknown): unknown {
   const minsNum = Number(r.estimatedMinutes ?? r.estimated_minutes ?? r.duration ?? 12);
   const estimatedMinutes = Number.isFinite(minsNum) ? Math.max(5, Math.min(90, Math.round(minsNum))) : 12;
 
-  const sections = Array.isArray(r.sections)
+  const coercedSections = Array.isArray(r.sections)
     ? r.sections.map((sec) => {
         if (!sec || typeof sec !== "object") return sec;
         const s = sec as Record<string, unknown>;
-        if (s.kind === "vocabulary" && Array.isArray(s.items)) {
-          return {
-            ...s,
-            items: s.items.map((it) => {
-              if (!it || typeof it !== "object") return it;
-              const v = it as Record<string, unknown>;
-              return {
-                ...v,
-                partOfSpeech: v.partOfSpeech ?? v.part_of_speech,
-                exampleTranslation: v.exampleTranslation ?? v.example_translation,
-              };
-            }),
-          };
+        const kind = strVal(s.kind ?? s.type).toLowerCase();
+        const heading = (strVal(s.heading ?? s.title) || kind || "Study").slice(0, 120);
+
+        if (kind === "vocabulary") {
+          const rawItems = Array.isArray(s.items ?? s.words ?? s.entries ?? s.terms)
+            ? ((s.items ?? s.words ?? s.entries ?? s.terms) as unknown[])
+            : [];
+          const items = rawItems.map((it) => {
+            if (!it || typeof it !== "object") return it;
+            const v = it as Record<string, unknown>;
+            const term = strVal(v.term ?? v.word ?? v.phrase) || "term";
+            const translation = strVal(v.translation ?? v.meaning) || term;
+            const definition = strVal(v.definition ?? v.meaning ?? v.explanation) || translation;
+            const example = strVal(v.example ?? v.sentence) || term;
+            return {
+              ...v,
+              term: term.slice(0, 120),
+              translation: translation.slice(0, 200),
+              definition: (definition.length >= 2 ? definition : `${definition}.`).slice(0, 300),
+              example: (example.length >= 2 ? example : `${example}.`).slice(0, 300),
+              partOfSpeech: v.partOfSpeech ?? v.part_of_speech,
+              exampleTranslation: v.exampleTranslation ?? v.example_translation,
+            };
+          });
+          return { ...s, kind: "vocabulary", heading, items };
         }
-        return s;
+
+        if (kind === "explanation") {
+          const rawBody = strVal(s.body ?? s.content ?? s.text) || heading;
+          const body = rawBody.length >= 10 ? rawBody.slice(0, 2500) : `${rawBody} — lesson explanation.`.slice(0, 2500);
+          const rawEx = Array.isArray(s.examples) ? s.examples : [];
+          const examples = rawEx.map((ex) => {
+            if (typeof ex === "string") return { text: ex.trim().slice(0, 400) };
+            if (!ex || typeof ex !== "object") return ex;
+            const e = ex as Record<string, unknown>;
+            const text = strVal(e.text ?? e.sentence ?? e.example);
+            return {
+              ...e,
+              text: (text || body.slice(0, 80)).slice(0, 400),
+              translation: typeof e.translation === "string" ? e.translation.slice(0, 400) : undefined,
+            };
+          });
+          return { ...s, kind: "explanation", heading, body, examples };
+        }
+
+        if (kind === "reading") {
+          const rawText = strVal(s.text ?? s.passage ?? s.content ?? s.body) || heading;
+          const text = rawText.length >= 20 ? rawText.slice(0, 3500) : `${rawText} — short reading passage.`.slice(0, 3500);
+          const rawGlossary = Array.isArray(s.glossary) ? s.glossary : [];
+          const glossary = rawGlossary.map((g) => {
+            if (!g || typeof g !== "object") return g;
+            const gr = g as Record<string, unknown>;
+            const term = strVal(gr.term ?? gr.word) || "term";
+            const meaning = strVal(gr.meaning ?? gr.definition ?? gr.translation) || term;
+            return { term: term.slice(0, 120), meaning: meaning.slice(0, 240) };
+          });
+          return { ...s, kind: "reading", heading, text, glossary };
+        }
+
+        if (kind === "dialogue") {
+          const situation = (strVal(s.situation ?? s.context) || heading).slice(0, 300);
+          const rawLines = Array.isArray(s.lines ?? s.turns ?? s.messages ?? s.conversation)
+            ? ((s.lines ?? s.turns ?? s.messages ?? s.conversation) as unknown[])
+            : [];
+          const lines = rawLines.map((ln, lIdx) => {
+            if (!ln || typeof ln !== "object") return ln;
+            const l = ln as Record<string, unknown>;
+            return {
+              speaker: (strVal(l.speaker ?? l.role ?? l.name) || `Speaker ${lIdx + 1}`).slice(0, 60),
+              text: (strVal(l.text ?? l.line ?? l.content) || "...").slice(0, 500),
+              translation: typeof l.translation === "string" ? l.translation.slice(0, 500) : undefined,
+            };
+          });
+          return { ...s, kind: "dialogue", heading, situation, lines };
+        }
+
+        if (kind === "mistakes") {
+          const rawItems = Array.isArray(s.items ?? s.examples ?? s.errors)
+            ? ((s.items ?? s.examples ?? s.errors) as unknown[])
+            : [];
+          const items = rawItems.map((it) => {
+            if (!it || typeof it !== "object") return it;
+            const m = it as Record<string, unknown>;
+            return {
+              wrong: (strVal(m.wrong ?? m.incorrect ?? m.mistake) || "-").slice(0, 300),
+              right: (strVal(m.right ?? m.correct ?? m.fix) || "-").slice(0, 300),
+              why: (strVal(m.why ?? m.explanation ?? m.reason) || "Common mistake.").slice(0, 400),
+            };
+          });
+          return { ...s, kind: "mistakes", heading, items };
+        }
+
+        if (kind === "tip") {
+          const rawBody = strVal(s.body ?? s.content ?? s.text) || heading;
+          const body = rawBody.length >= 5 ? rawBody.slice(0, 1000) : `${rawBody} tip.`.slice(0, 1000);
+          return { ...s, kind: "tip", heading, body };
+        }
+
+        return { ...s, heading };
       })
     : r.sections;
 
-  const exercises = Array.isArray(r.exercises)
+  const validSections = Array.isArray(coercedSections)
+    ? coercedSections.filter((sec) => LessonSectionSchema.safeParse(sec).success)
+    : [];
+  const sections =
+    validSections.length >= 1 ? validSections.slice(0, 6) : coercedSections;
+
+  const coercedExercises = Array.isArray(r.exercises)
     ? r.exercises.map((ex, idx) => {
         if (!ex || typeof ex !== "object") return ex;
         const e = ex as Record<string, unknown>;
+        const exType = coerceExerciseType(e.type);
         const id = strVal(e.id) || `ex_${idx + 1}`;
         const topic = strVal(e.topic) || "core";
+        const rawPrompt = strVal(e.prompt ?? e.question ?? e.instruction) || "Complete the exercise";
+        const prompt = (rawPrompt.length >= 2 ? rawPrompt : `${rawPrompt}.`).slice(0, 400);
         const explanation = strVal(e.explanation) || "Review the lesson example.";
         const base = {
           ...e,
           id: id.slice(0, 40),
+          type: exType,
           skill: coerceSkill(e.skill),
           topic: topic.slice(0, 80),
+          prompt,
           explanation: (explanation.length >= 2 ? explanation : `${explanation}.`).slice(0, 500),
         } as Record<string, unknown>;
 
-        if (e.type === "multiple_choice") {
-          const opts = Array.isArray(e.options) ? e.options : [];
-          const rawIdx = Number(e.answerIndex ?? e.answer_index ?? 0);
-          const safeIdx =
-            opts.length > 0 && Number.isFinite(rawIdx)
-              ? Math.max(0, Math.min(opts.length - 1, Math.round(rawIdx)))
+        if (exType === "multiple_choice") {
+          const opts = coerceOptionStrings(e.options ?? e.choices ?? e.alternatives ?? e.answers, 5);
+          base.options = opts;
+          const rawIdx = e.answerIndex ?? e.answer_index ?? e.correctIndex ?? e.correct_index;
+          let safeIdx = typeof rawIdx === "number" && Number.isFinite(rawIdx) ? Math.round(rawIdx) : NaN;
+          if (!Number.isFinite(safeIdx) && typeof rawIdx === "string" && /^\d+$/.test(rawIdx.trim())) {
+            safeIdx = Number(rawIdx.trim());
+          }
+          if (!Number.isFinite(safeIdx)) {
+            const ansText = strVal(e.correctAnswer ?? e.correct_answer ?? e.answer).toLowerCase();
+            if (ansText) {
+              const found = opts.findIndex((o) => o.toLowerCase() === ansText);
+              if (found >= 0) safeIdx = found;
+            }
+          }
+          base.answerIndex =
+            opts.length > 0 && Number.isFinite(safeIdx)
+              ? Math.max(0, Math.min(opts.length - 1, safeIdx))
               : 0;
-          base.answerIndex = safeIdx;
-        } else if (e.type === "translation") {
+        } else if (exType === "fill_blank") {
+          const sentence = strVal(e.sentence ?? e.text ?? e.question ?? e.prompt) || prompt;
+          const answers = coerceStringArray(
+            e.answers ?? e.answer ?? e.correctAnswers ?? e.correct_answers ?? e.correctAnswer ?? e.correct_answer,
+            5,
+          );
+          base.sentence = (sentence.length >= 3 ? sentence : `${sentence} ___`).slice(0, 400);
+          base.answers = answers;
+        } else if (exType === "ordering") {
+          let tokens = coerceStringArray(e.tokens ?? e.words ?? e.parts ?? e.items, 16);
+          if (tokens.length === 0 && typeof (e.sentence ?? e.text) === "string") {
+            tokens = String(e.sentence ?? e.text)
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 16);
+          }
+          base.tokens = tokens.map((t) => t.slice(0, 60));
+        } else if (exType === "matching") {
+          const rawPairs = Array.isArray(e.pairs ?? e.items ?? e.matches)
+            ? ((e.pairs ?? e.items ?? e.matches) as unknown[])
+            : [];
+          base.pairs = rawPairs
+            .map((p) => {
+              if (!p || typeof p !== "object") return null;
+              const pr = p as Record<string, unknown>;
+              const left = strVal(pr.left ?? pr.term ?? pr.word ?? pr.source ?? pr.a);
+              const right = strVal(pr.right ?? pr.definition ?? pr.meaning ?? pr.translation ?? pr.target ?? pr.b);
+              if (!left || !right) return null;
+              return { left: left.slice(0, 120), right: right.slice(0, 160) };
+            })
+            .filter((x): x is { left: string; right: string } => Boolean(x))
+            .slice(0, 6);
+        } else if (exType === "translation") {
           const dir = strVal(e.direction).toLowerCase();
           base.direction = dir === "to_native" || dir === "target_to_native" ? "to_native" : "to_target";
-        } else if (e.type === "open_response") {
+          base.source = (strVal(e.source ?? e.text ?? e.sentence ?? e.sourceText ?? e.source_text) || prompt).slice(0, 400);
+          base.reference = strVal(
+            e.reference ?? e.answer ?? e.translation ?? e.target ?? e.expected ?? e.correctAnswer ?? e.correct_answer,
+          ).slice(0, 400);
+        } else if (exType === "open_response") {
           const mode = strVal(e.mode).toLowerCase();
           base.mode = mode === "conversation" || mode === "dialogue" ? "conversation" : "writing";
-          base.sampleAnswer = strVal(e.sampleAnswer ?? e.sample_answer) || "Sample response";
+          base.sampleAnswer = (
+            strVal(e.sampleAnswer ?? e.sample_answer ?? e.exampleAnswer ?? e.reference ?? e.answer) || "Sample response"
+          ).slice(0, 600);
           const mw = Number(e.minWords ?? e.min_words ?? 10);
           base.minWords = Number.isFinite(mw) ? Math.max(3, Math.min(80, Math.round(mw))) : 10;
         }
         return base;
       })
     : r.exercises;
+
+  const validExercises = Array.isArray(coercedExercises)
+    ? coercedExercises.filter((ex) => ExerciseSchema.safeParse(ex).success)
+    : [];
+  const exercises =
+    validExercises.length >= 3 ? validExercises.slice(0, 10) : coercedExercises;
 
   return {
     ...r,
