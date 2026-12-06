@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CEFR_LEVELS, LESSON_TYPES, NODE_TYPES } from "@/lib/types";
+import { CEFR_LEVELS, LESSON_TYPES, NODE_TYPES } from "../types.ts";
 
 export const CefrSchema = z.enum(CEFR_LEVELS);
 export const NodeTypeSchema = z.enum(NODE_TYPES);
@@ -23,6 +23,30 @@ export const CurriculumNodeSchema = z.object({
   objectives: z.array(z.string().min(2).max(200)).min(1).max(6),
   estimatedMinutes: z.number().int().min(5).max(90),
 });
+
+export const CurriculumStagePlanSchema = z.object({
+  stageKey: z.string().min(1).max(60),
+  stageTitle: z.string().min(2).max(120),
+  focus: z.string().min(4).max(300),
+  difficulty: CefrSchema,
+  branchHint: z.string().min(1).max(120),
+});
+
+export const CurriculumOutlineSchema = z.object({
+  title: z.string().min(3).max(140),
+  description: z.string().min(8).max(500),
+  startingLevel: CefrSchema,
+  targetLevel: CefrSchema,
+  estimatedDays: z.number().int().min(7).max(730),
+  stages: z.array(CurriculumStagePlanSchema).min(2).max(4),
+});
+
+export const CurriculumStageUnitsSchema = z.object({
+  nodes: z.array(CurriculumNodeSchema).min(2).max(6),
+});
+
+export type CurriculumStagePlan = z.infer<typeof CurriculumStagePlanSchema>;
+export type CurriculumOutline = z.infer<typeof CurriculumOutlineSchema>;
 
 export const CurriculumOutputSchema = z.object({
   title: z.string().min(3).max(140),

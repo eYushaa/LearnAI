@@ -1,6 +1,7 @@
 import type { LearnerContext } from "@/lib/db/profile";
 import { languageNameEn } from "@/lib/languages";
 import { quoteForPrompt } from "@/lib/security/sanitize";
+import type { CurriculumOutline } from "./schemas";
 import type { LearningNode, NodeProgress, TutorMode, TranslationStyle } from "@/lib/types";
 
 function profileBlock(ctx: LearnerContext): string {
@@ -51,6 +52,61 @@ Rules:
     {
       role: "user" as const,
       content: `Learner profile:\n${profileBlock(ctx)}\n\nReturn JSON with: { title, description, startingLevel, targetLevel, estimatedDays, nodes: [{ key, stageKey, stageTitle, branchKey, branchTitle, title, description, type, lessonType, category, difficulty, order, dependencies, objectives, estimatedMinutes }] }`,
+    },
+  ];
+}
+
+export function curriculumOutlinePrompt(ctx: LearnerContext) {
+  const uiLang = ctx.profile.uiLocale === "tr" ? "Turkish" : "English";
+  const native = languageNameEn(ctx.profile.nativeLanguage ?? "tr");
+  const target = languageNameEn(ctx.profile.targetLanguage ?? "en");
+
+  return [
+    {
+      role: "system" as const,
+      content: `You design a compact personalized language curriculum outline for a ${native} speaker learning ${target}.
+Rules:
+- Design 3 distinct, motivating stages progressing toward the target CEFR level and weaving the learner's stated interests and goals.
+- Write title, description, stageTitle, focus, and branchHint in ${uiLang}.
+- stageKey must be ASCII snake_case (e.g. "stage_1", "stage_2", "stage_3").
+- Return ONLY valid JSON (no markdown, no commentary):
+  { "title": string, "description": string, "startingLevel": CEFR, "targetLevel": CEFR, "estimatedDays": number, "stages": [{ "stageKey": string, "stageTitle": string, "focus": string, "difficulty": CEFR, "branchHint": string }] }`,
+    },
+    {
+      role: "user" as const,
+      content: `Learner profile:\n${profileBlock(ctx)}`,
+    },
+  ];
+}
+
+export function curriculumStagePrompt(
+  ctx: LearnerContext,
+  outline: CurriculumOutline,
+  stageIndex: number,
+  previousNodes: { key: string; title: string; stageKey: string; branchKey: string }[],
+) {
+  const uiLang = ctx.profile.uiLocale === "tr" ? "Turkish" : "English";
+  const stage = outline.stages[stageIndex]!;
+  const prevSummary =
+    previousNodes.length > 0
+      ? previousNodes.map((n) => `- ${n.key} (${n.stageKey}/${n.branchKey}): ${n.title}`).join("\n")
+      : "(none — this is Stage 1; the first unit must have dependencies: [])";
+
+  return [
+    {
+      role: "system" as const,
+      content: `Generate 4 personalized learning units for Stage ${stageIndex + 1} of a language curriculum.
+Rules:
+- Use exact stageKey="${stage.stageKey}" and stageTitle="${stage.stageTitle}" on every unit.
+- Prefix unit keys with "s${stageIndex + 1}_" in ASCII snake_case (e.g. "s${stageIndex + 1}_unit_1").
+- Organize across 1 or 2 meaningful branches (e.g. main + interest branch) and mix types ("lesson", "challenge", "milestone") and lessonTypes ("vocabulary", "grammar", "reading", "translation", "conversation", "writing", "challenge").
+- dependencies must reference ONLY keys listed in Previous units or earlier units in this stage. First unit of Stage 1 must have dependencies: [].
+- Write branchTitle, title, description, and objectives (1-3 concise items) in ${uiLang}.
+- Return ONLY valid JSON: { "nodes": [{ key, stageKey, stageTitle, branchKey, branchTitle, title, description, type, lessonType, category, difficulty, order, dependencies, objectives, estimatedMinutes }] }`,
+    },
+    {
+      role: "user" as const,
+      content: `Curriculum: ${outline.title}\nStage ${stageIndex + 1}: ${stage.stageTitle} (CEFR ${stage.difficulty})\nFocus: ${stage.focus}\nBranch idea: ${stage.branchHint}\n\nLearner profile:\n${profileBlock(ctx)}\n\nPrevious units:\n${prevSummary}`,
     },
   ];
 }

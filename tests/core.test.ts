@@ -18,6 +18,7 @@ import {
   stripHtml,
 } from "../lib/external/open-apis-pure.ts";
 import { deterministicUuid, signSignedPayload, verifySignedPayload } from "../lib/auth/demo-token.ts";
+import { CurriculumOutlineSchema, CurriculumStageUnitsSchema } from "../lib/ai/schemas.ts";
 import {
   decryptUserModels,
   encryptUserModels,
@@ -532,4 +533,117 @@ test("validateEndpointBaseUrl strips trailing /chat/completions suffix cleanly",
   if (res.ok) {
     assert.equal(res.url, "https://api.evren.example/v1");
   }
+});
+
+test("normalizeCurriculumNodes combines multiple staged batches into a valid ordered tree", () => {
+  const stage1: RawCurriculumNode[] = [
+    {
+      key: "s1_unit_1",
+      stageKey: "stage_1",
+      stageTitle: "Stage 1",
+      branchKey: "main",
+      branchTitle: "Core",
+      title: "Stage 1 Intro",
+      description: "First unit",
+      type: "lesson",
+      lessonType: "vocabulary",
+      category: "core",
+      difficulty: "B1",
+      order: 1,
+      dependencies: [],
+      objectives: ["Obj 1"],
+      estimatedMinutes: 12,
+    },
+  ];
+  const stage2: RawCurriculumNode[] = [
+    {
+      key: "s2_unit_1",
+      stageKey: "stage_2",
+      stageTitle: "Stage 2",
+      branchKey: "cyber",
+      branchTitle: "Cybersecurity",
+      title: "Security Briefings",
+      description: "Second stage unit",
+      type: "challenge",
+      lessonType: "reading",
+      category: "cybersecurity",
+      difficulty: "B2",
+      order: 2,
+      dependencies: ["s1_unit_1"],
+      objectives: ["Obj 2"],
+      estimatedMinutes: 15,
+    },
+  ];
+
+  const normalized = normalizeCurriculumNodes([...stage1, ...stage2], 1);
+  assert.equal(normalized.length, 2);
+  assert.deepEqual(normalized[1]!.dependencies, ["s1_unit_1"]);
+  assert.ok(normalized[1]!.positionY > normalized[0]!.positionY);
+});
+
+test("CurriculumOutlineSchema and CurriculumStageUnitsSchema validate staged generation payloads", () => {
+  const outline = CurriculumOutlineSchema.parse({
+    title: "Siber Güvenlik İngilizcesi",
+    description: "Teknik metinler ve pratik diyaloglarla B1 -> B2.",
+    startingLevel: "B1",
+    targetLevel: "B2",
+    estimatedDays: 45,
+    stages: [
+      {
+        stageKey: "stage_1",
+        stageTitle: "Temel Kavramlar",
+        focus: "Ağ ve güvenlik terimleri",
+        difficulty: "B1",
+        branchHint: "Siber Güvenlik",
+      },
+      {
+        stageKey: "stage_2",
+        stageTitle: "Teknik Okuma ve Diyalog",
+        focus: "Olay analizi ve ekip iletişimi",
+        difficulty: "B2",
+        branchHint: "Profesyonel İletişim",
+      },
+    ],
+  });
+  assert.equal(outline.stages.length, 2);
+
+  const stageUnits = CurriculumStageUnitsSchema.parse({
+    nodes: [
+      {
+        key: "s1_unit_1",
+        stageKey: "stage_1",
+        stageTitle: "Temel Kavramlar",
+        branchKey: "security",
+        branchTitle: "Siber Güvenlik",
+        title: "Tehdit Analizi Terimleri",
+        description: "Güvenlik raporlarındaki temel kelimeler.",
+        type: "lesson",
+        lessonType: "vocabulary",
+        category: "security",
+        difficulty: "B1",
+        order: 1,
+        dependencies: [],
+        objectives: ["Temel kavramları tanımak"],
+        estimatedMinutes: 15,
+      },
+      {
+        key: "s1_unit_2",
+        stageKey: "stage_1",
+        stageTitle: "Temel Kavramlar",
+        branchKey: "security",
+        branchTitle: "Siber Güvenlik",
+        title: "Olay Raporu Okuma",
+        description: "Gerçek vaka özetlerini anlamak.",
+        type: "lesson",
+        lessonType: "reading",
+        category: "security",
+        difficulty: "B1",
+        order: 2,
+        dependencies: ["s1_unit_1"],
+        objectives: ["Kısa raporları özetlemek"],
+        estimatedMinutes: 15,
+      },
+    ],
+  });
+  assert.equal(stageUnits.nodes.length, 2);
 });

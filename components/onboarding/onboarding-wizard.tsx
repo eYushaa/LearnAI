@@ -14,7 +14,9 @@ import { Switch } from "@/components/ui/primitives";
 import { useI18n } from "@/lib/i18n/client";
 import { fmt } from "@/lib/i18n/config";
 import { LANGUAGES, languageName } from "@/lib/languages";
-import { apiFetch, errorMessage, newIdempotencyKey } from "@/lib/api/client";
+import { apiFetch, errorMessage } from "@/lib/api/client";
+import type { CurriculumOutline } from "@/lib/ai/schemas";
+import type { RawCurriculumNode } from "@/lib/services/progression";
 import {
   CEFR_LEVELS,
   GOALS,
@@ -69,17 +71,15 @@ export function OnboardingWizard({
   const [validationError, setValidationError] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
   const [generateError, setGenerateError] = React.useState<string | null>(null);
-  const [activeGenStep, setActiveGenStep] = React.useState(0);
-  const idemKeyRef = React.useRef<string>(newIdempotencyKey());
+  const [phase, setPhase] = React.useState<"idle" | "planning" | "stages" | "finalizing" | "done" | "error">("idle");
+  const [outline, setOutline] = React.useState<CurriculumOutline | null>(null);
+  const [stageNodes, setStageNodes] = React.useState<Record<number, RawCurriculumNode[]>>({});
+  const [activeStageIndex, setActiveStageIndex] = React.useState(0);
+  const [lastModelUsed, setLastModelUsed] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (!generating) return;
-    setActiveGenStep(0);
-    const id = setInterval(() => {
-      setActiveGenStep((s) => Math.min(t.onboarding.generatingSteps.length - 1, s + 1));
-    }, 1800);
-    return () => clearInterval(id);
-  }, [generating, t.onboarding.generatingSteps.length]);
+  const outlineRef = React.useRef<CurriculumOutline | null>(null);
+  const stageNodesRef = React.useRef<Record<number, RawCurriculumNode[]>>({});
+  const sourceRef = React.useRef<"ai" | "demo">("ai");
 
   function toggle<T extends string>(list: T[], setter: React.Dispatch<React.SetStateAction<T[]>>, value: T) {
     setter((prev) => (prev.includes(value) ? prev.filter((x) => x !== value) : [...prev, value]));
@@ -121,43 +121,149 @@ export function OnboardingWizard({
     setStep((s) => Math.min(4, s + 1));
   }
 
-  async function handleGenerate() {
+  async function runGeneration(resume = false) {
     setGenerateError(null);
     setGenerating(true);
+
+    if (!resume) {
+      outlineRef.current = null;
+      stageNodesRef.current = {};
+      sourceRef.current = "ai";
+      setOutline(null);
+      setStageNodes({});
+      setActiveStageIndex(0);
+      setLastModelUsed(null);
+    }
+
     try {
-      await apiFetch("/api/curriculum/generate", {
+      let currentOutline = outlineRef.current;
+      let currentSource = sourceRef.current;
+
+      // Step 1: Design high-level outline & stage titles
+      if (!currentOutline) {
+        setPhase("planning");
+        const planRes = await apiFetch<{
+          outline: CurriculumOutline;
+          source: "ai" | "demo";
+          model: string | null;
+        }>("/api/curriculum/generate/plan", {
+          method: "POST",
+          json: {
+            nativeLanguage,
+            targetLanguage,
+            currentLevel: levelUnknown ? "A1" : currentLevel,
+            targetLevel,
+            levelUnknown,
+            goals,
+            customGoals,
+            interests,
+            customInterests,
+            dailyMinutes,
+            lessonLength,
+            styles: styles.length ? styles : ["examples"],
+            register,
+            explanationLanguage,
+          },
+        });
+        currentOutline = planRes.outline;
+        currentSource = planRes.source;
+        outlineRef.current = currentOutline;
+        sourceRef.current = currentSource;
+        setOutline(currentOutline);
+        if (planRes.model) setLastModelUsed(planRes.model);
+      }
+
+      // Step 2: Generate each stage sequentially so headings & units appear live
+      setPhase("stages");
+      for (let i = 0; i < currentOutline.stages.length; i++) {
+        if (resume && stageNodesRef.current[i]?.length) {
+          continue;
+        }
+        setActiveStageIndex(i);
+        const previousNodes = Object.keys(stageNodesRef.current)
+          .map(Number)
+          .sort((a, b) => a - b)
+          .flatMap((idx) => stageNodesRef.current[idx] ?? [])
+          .map((n) => ({
+            key: n.key,
+            title: n.title,
+            stageKey: n.stageKey,
+            branchKey: n.branchKey,
+          }));
+
+        const stageRes = await apiFetch<{
+          stageIndex: number;
+          stageTitle: string;
+          nodes: RawCurriculumNode[];
+          source: "ai" | "demo";
+          model: string | null;
+        }>("/api/curriculum/generate/stage", {
+          method: "POST",
+          json: {
+            outline: currentOutline,
+            stageIndex: i,
+            previousNodes,
+          },
+        });
+
+        stageNodesRef.current = {
+          ...stageNodesRef.current,
+          [i]: stageRes.nodes,
+        };
+        setStageNodes(stageNodesRef.current);
+        if (stageRes.model) setLastModelUsed(stageRes.model);
+      }
+
+      // Step 3: Normalize & persist the completed curriculum
+      setPhase("finalizing");
+      const allNodes = currentOutline.stages.flatMap((_, idx) => stageNodesRef.current[idx] ?? []);
+      await apiFetch("/api/curriculum/generate/finalize", {
         method: "POST",
-        headers: { "Idempotency-Key": idemKeyRef.current },
         json: {
-          idempotencyKey: idemKeyRef.current,
           reset: hasActivePath,
-          nativeLanguage,
-          targetLanguage,
-          currentLevel: levelUnknown ? "A1" : currentLevel,
-          targetLevel,
-          levelUnknown,
-          goals,
-          customGoals,
-          interests,
-          customInterests,
-          dailyMinutes,
-          lessonLength,
-          styles: styles.length ? styles : ["examples"],
-          register,
-          explanationLanguage,
+          outline: currentOutline,
+          nodes: allNodes,
+          source: currentSource,
         },
       });
+
+      setPhase("done");
       router.push("/path");
       router.refresh();
     } catch (err) {
+      setPhase("error");
       setGenerateError(errorMessage(err, t));
     } finally {
       setGenerating(false);
     }
   }
 
+  function resetBuilder() {
+    outlineRef.current = null;
+    stageNodesRef.current = {};
+    setPhase("idle");
+    setOutline(null);
+    setStageNodes({});
+    setGenerateError(null);
+  }
+
   const totalSteps = 5;
   const pct = ((step + 1) / totalSteps) * 100;
+
+  const totalStages = outline?.stages.length ?? 3;
+  const completedStagesCount = outline
+    ? outline.stages.filter((_, idx) => (stageNodes[idx]?.length ?? 0) > 0).length
+    : 0;
+  const liveProgressPct =
+    phase === "planning"
+      ? 12
+      : phase === "stages"
+        ? Math.min(90, 20 + Math.round((completedStagesCount / Math.max(1, totalStages)) * 70))
+        : phase === "finalizing"
+          ? 95
+          : phase === "done"
+            ? 100
+            : Math.max(12, Math.round((completedStagesCount / Math.max(1, totalStages)) * 85));
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -175,36 +281,141 @@ export function OnboardingWizard({
         </div>
       )}
 
-      {generating ? (
-        <Card className="p-8 sm:p-10">
-          <div className="flex flex-col items-center gap-5 text-center">
-            <div className="flex size-12 items-center justify-center rounded-xl border border-border bg-accent-soft text-accent">
-              <Loader2 className="size-5 animate-spin" />
+      {generating || phase !== "idle" ? (
+        <Card className="p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 items-center justify-center rounded-2xl border-2 border-accent/30 bg-accent-soft text-accent">
+                {phase === "done" ? (
+                  <Check className="size-5 text-success" />
+                ) : (
+                  <Loader2 className={`size-5 ${generating ? "animate-spin" : ""}`} />
+                )}
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-foreground">{t.onboarding.liveProgressTitle}</h2>
+                <p className="text-xs text-muted-foreground">
+                  {phase === "planning"
+                    ? t.onboarding.stagePlanStep
+                    : phase === "stages"
+                      ? fmt(t.onboarding.stageBuilding, { current: activeStageIndex + 1, total: totalStages })
+                      : phase === "finalizing"
+                        ? t.onboarding.stageSaving
+                        : phase === "done"
+                          ? t.onboarding.openPathButton
+                          : `${languageName(nativeLanguage, locale)} → ${languageName(targetLanguage, locale)}`}
+                </p>
+              </div>
             </div>
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold text-foreground">{t.onboarding.generatingTitle}</h2>
-              <p className="text-sm text-muted-foreground">
-                {languageName(nativeLanguage, locale)} → {languageName(targetLanguage, locale)}
-              </p>
-            </div>
-            <div className="w-full max-w-sm space-y-2 text-left">
-              {t.onboarding.generatingSteps.map((label, idx) => (
-                <div
-                  key={label}
-                  className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
-                >
-                  {idx < activeGenStep ? (
-                    <Check className="size-3.5 text-success" />
-                  ) : idx === activeGenStep ? (
-                    <Loader2 className="size-3.5 animate-spin text-accent" />
-                  ) : (
-                    <span className="size-3.5 rounded-full border border-border" />
-                  )}
-                  <span className={idx <= activeGenStep ? "text-foreground" : "text-muted-foreground"}>{label}</span>
-                </div>
-              ))}
-            </div>
+
+            {lastModelUsed && (
+              <Badge variant="neutral" className="font-mono text-[11px]">
+                {fmt(t.onboarding.generatedByModel, { model: lastModelUsed })}
+              </Badge>
+            )}
           </div>
+
+          <Progress value={liveProgressPct} label={t.onboarding.liveProgressTitle} />
+
+          {outline && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border-2 border-accent/30 bg-accent-soft/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-foreground">{outline.title}</h3>
+                  <Badge variant="accent">
+                    {outline.startingLevel} → {outline.targetLevel}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{outline.description}</p>
+              </div>
+
+              <div className="space-y-3">
+                {outline.stages.map((st, idx) => {
+                  const units = stageNodes[idx] ?? [];
+                  const isCompleted = units.length > 0;
+                  const isActive = generating && phase === "stages" && activeStageIndex === idx;
+
+                  return (
+                    <div
+                      key={st.stageKey}
+                      className={`rounded-2xl border-2 p-4 transition-colors ${
+                        isCompleted
+                          ? "border-success/40 bg-success-soft/20"
+                          : isActive
+                            ? "border-accent/50 bg-accent-soft/20"
+                            : "border-border bg-surface-muted/30"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          {isCompleted ? (
+                            <span className="flex size-6 items-center justify-center rounded-full bg-success text-white">
+                              <Check className="size-3.5" />
+                            </span>
+                          ) : isActive ? (
+                            <Loader2 className="size-5 animate-spin text-accent" />
+                          ) : (
+                            <span className="flex size-6 items-center justify-center rounded-full border-2 border-border text-xs font-bold text-muted-foreground">
+                              {idx + 1}
+                            </span>
+                          )}
+                          <div>
+                            <p className="text-sm font-extrabold text-foreground">{st.stageTitle}</p>
+                            <p className="text-xs text-muted-foreground">{st.focus}</p>
+                          </div>
+                        </div>
+
+                        <Badge variant={isCompleted ? "success" : isActive ? "accent" : "neutral"}>
+                          {isCompleted
+                            ? fmt(t.onboarding.stageDoneCount, { n: units.length })
+                            : isActive
+                              ? t.onboarding.stageGenerating
+                              : t.onboarding.stageWaiting}
+                        </Badge>
+                      </div>
+
+                      {units.length > 0 && (
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                          {units.map((u) => (
+                            <div
+                              key={u.key}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs"
+                            >
+                              <span className="truncate font-bold text-foreground">{u.title}</span>
+                              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                                {u.difficulty} · {u.estimatedMinutes}m
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {phase === "error" && generateError && (
+            <div className="space-y-3">
+              <ErrorState title={t.onboarding.generateErrorTitle} description={generateError} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button type="button" variant="ghost" onClick={resetBuilder}>
+                  <ArrowLeft /> {t.common.actions.back}
+                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="secondary" onClick={() => runGeneration(false)}>
+                    {t.onboarding.generateRetry}
+                  </Button>
+                  {outline && (
+                    <Button type="button" variant="accent" onClick={() => runGeneration(true)}>
+                      <Sparkles /> {t.onboarding.resumeButton}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </Card>
       ) : (
         <AnimatePresence mode="wait">
@@ -239,7 +450,7 @@ export function OnboardingWizard({
                   <ErrorState
                     title={t.onboarding.generateErrorTitle}
                     description={generateError}
-                    onRetry={handleGenerate}
+                    onRetry={() => runGeneration(false)}
                     retryLabel={t.onboarding.generateRetry}
                   />
                 )}
@@ -575,7 +786,7 @@ export function OnboardingWizard({
                       {t.common.actions.next} <ArrowRight />
                     </Button>
                   ) : (
-                    <Button type="button" variant="accent" onClick={handleGenerate}>
+                    <Button type="button" variant="accent" onClick={() => runGeneration(false)}>
                       <Sparkles /> {t.onboarding.generateButton}
                     </Button>
                   )}

@@ -20,6 +20,8 @@ export interface ChatOptions {
   operation: string;
   /** Optional set of endpointKey strings to skip (e.g. after schema mismatch). */
   excludeKeys?: Set<string>;
+  /** Total time budget across all attempts/failovers (default 48000ms). */
+  totalBudgetMs?: number;
 }
 
 export interface ChatResult {
@@ -137,20 +139,28 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
 
   const isMulti = ordered.length > 1;
   const attemptsPerModel = isMulti ? 1 : cfg.maxRetries + 1;
-  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 20000) : cfg.timeoutMs;
+  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 18000) : cfg.timeoutMs;
 
   let lastError: AIError | null = null;
   const failures: string[] = [];
   const started = Date.now();
+  const deadline = started + Math.max(5000, opts.totalBudgetMs ?? 48000);
 
   for (let idx = 0; idx < ordered.length; idx++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 3500) break;
+
     const ep = ordered[idx]!;
     const key = endpointKey(ep);
     let useJsonMode = Boolean(opts.json && cfg.jsonMode && !jsonUnsupported.get(key));
 
     for (let attempt = 0; attempt < attemptsPerModel; attempt++) {
+      const attemptRemaining = deadline - Date.now();
+      if (attemptRemaining < 3500) break;
+      const effectiveTimeout = Math.max(3000, Math.min(perModelTimeout, attemptRemaining - 1000));
+
       try {
-        const result = await requestOnce(ep, cfg, opts, useJsonMode, perModelTimeout);
+        const result = await requestOnce(ep, cfg, opts, useJsonMode, effectiveTimeout);
         cooldowns.delete(key);
         if (process.env.AI_DEBUG === "true") {
           console.info(
@@ -293,17 +303,22 @@ export async function generateStructured<S extends ZodType>(
   const { activeChain } = await getAllModelEndpoints();
   const maxModelTries = Math.max(1, Math.min(3, activeChain.length));
   const failedSchemaKeys = new Set<string>(opts.excludeKeys ?? []);
+  const overallDeadline = Date.now() + Math.max(5000, opts.totalBudgetMs ?? 48000);
 
   for (let modelTry = 0; modelTry < maxModelTries; modelTry++) {
+    if (overallDeadline - Date.now() < 4000) break;
     const messages = [...opts.messages];
     let lastEndpointKey: string | undefined;
 
     for (let round = 0; round <= repairAttempts; round++) {
+      const remainingBudget = overallDeadline - Date.now();
+      if (remainingBudget < 3500) break;
       const result = await chatCompletion({
         ...opts,
         messages,
         json: true,
         excludeKeys: failedSchemaKeys,
+        totalBudgetMs: remainingBudget,
       });
       lastEndpointKey = result.endpointKey;
 

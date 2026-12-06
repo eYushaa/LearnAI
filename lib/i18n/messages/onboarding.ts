@@ -64,6 +64,16 @@ const tr = {
   generateErrorTitle: "Müfredat oluşturulamadı",
   generateRetry: "Tekrar oluştur",
   alreadyHasPathNote: "Mevcut bir öğrenme yolunuz var. Yeniden oluşturursanız önceki yol arşivlenir ve yeni bir yol başlatılır.",
+  stagePlanStep: "Müfredat iskeleti ve aşama başlıkları hazırlanıyor…",
+  stageBuilding: "Aşama {current}/{total} birimleri oluşturuluyor…",
+  stageSaving: "Öğrenme ağacı kaydediliyor…",
+  stageDoneCount: "{n} birim oluşturuldu",
+  stageWaiting: "Sırada bekliyor",
+  stageGenerating: "Oluşturuluyor…",
+  resumeButton: "Kaldığı yerden devam et",
+  openPathButton: "Öğrenme Yoluma Git",
+  generatedByModel: "Model: {model}",
+  liveProgressTitle: "Canlı Oluşturma Akışı",
 };
 
 const en: typeof tr = {
@@ -132,6 +142,16 @@ const en: typeof tr = {
   generateErrorTitle: "Could not generate curriculum",
   generateRetry: "Retry generation",
   alreadyHasPathNote: "You already have an active learning path. Generating a new one will archive your previous path.",
+  stagePlanStep: "Designing curriculum outline & stage titles…",
+  stageBuilding: "Generating units for Stage {current}/{total}…",
+  stageSaving: "Saving your learning tree…",
+  stageDoneCount: "{n} units created",
+  stageWaiting: "Queued",
+  stageGenerating: "Generating…",
+  resumeButton: "Resume from failed step",
+  openPathButton: "Open My Learning Path",
+  generatedByModel: "Model: {model}",
+  liveProgressTitle: "Live Curriculum Build",
 };
 
 export default { tr, en };
