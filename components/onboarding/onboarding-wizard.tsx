@@ -71,15 +71,26 @@ export function OnboardingWizard({
   const [validationError, setValidationError] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
   const [generateError, setGenerateError] = React.useState<string | null>(null);
-  const [phase, setPhase] = React.useState<"idle" | "planning" | "stages" | "finalizing" | "done" | "error">("idle");
+  const [phase, setPhase] = React.useState<
+    "idle" | "planning" | "stages" | "finalizing" | "lessons" | "done" | "error"
+  >("idle");
   const [outline, setOutline] = React.useState<CurriculumOutline | null>(null);
   const [stageNodes, setStageNodes] = React.useState<Record<number, RawCurriculumNode[]>>({});
+  const [savedNodes, setSavedNodes] = React.useState<{ id: string; key: string; title: string; stageKey: string }[]>([]);
+  const [lessonStates, setLessonStates] = React.useState<
+    Record<string, { status: "pending" | "generating" | "ready" | "error"; exerciseCount?: number; error?: string }>
+  >({});
   const [activeStageIndex, setActiveStageIndex] = React.useState(0);
   const [lastModelUsed, setLastModelUsed] = React.useState<string | null>(null);
 
   const outlineRef = React.useRef<CurriculumOutline | null>(null);
   const stageNodesRef = React.useRef<Record<number, RawCurriculumNode[]>>({});
+  const savedNodesRef = React.useRef<{ id: string; key: string; title: string; stageKey: string }[]>([]);
+  const lessonStatesRef = React.useRef<
+    Record<string, { status: "pending" | "generating" | "ready" | "error"; exerciseCount?: number; error?: string }>
+  >({});
   const sourceRef = React.useRef<"ai" | "demo">("ai");
+  const abortedRef = React.useRef(false);
 
   function toggle<T extends string>(list: T[], setter: React.Dispatch<React.SetStateAction<T[]>>, value: T) {
     setter((prev) => (prev.includes(value) ? prev.filter((x) => x !== value) : [...prev, value]));
@@ -124,13 +135,18 @@ export function OnboardingWizard({
   async function runGeneration(resume = false) {
     setGenerateError(null);
     setGenerating(true);
+    abortedRef.current = false;
 
     if (!resume) {
       outlineRef.current = null;
       stageNodesRef.current = {};
+      savedNodesRef.current = [];
+      lessonStatesRef.current = {};
       sourceRef.current = "ai";
       setOutline(null);
       setStageNodes({});
+      setSavedNodes([]);
+      setLessonStates({});
       setActiveStageIndex(0);
       setLastModelUsed(null);
     }
@@ -214,18 +230,80 @@ export function OnboardingWizard({
         if (stageRes.model) setLastModelUsed(stageRes.model);
       }
 
-      // Step 3: Normalize & persist the completed curriculum
-      setPhase("finalizing");
-      const allNodes = currentOutline.stages.flatMap((_, idx) => stageNodesRef.current[idx] ?? []);
-      await apiFetch("/api/curriculum/generate/finalize", {
-        method: "POST",
-        json: {
-          reset: hasActivePath,
-          outline: currentOutline,
-          nodes: allNodes,
-          source: currentSource,
-        },
-      });
+      // Step 3: Normalize & persist the completed curriculum tree (if not already finalized on resume)
+      if (savedNodesRef.current.length === 0) {
+        setPhase("finalizing");
+        const allNodes = currentOutline.stages.flatMap((_, idx) => stageNodesRef.current[idx] ?? []);
+        const finalizeRes = await apiFetch<{
+          nodes: { id: string; key: string; title: string; stageKey: string }[];
+        }>("/api/curriculum/generate/finalize", {
+          method: "POST",
+          json: {
+            reset: hasActivePath,
+            outline: currentOutline,
+            nodes: allNodes,
+            source: currentSource,
+          },
+        });
+        savedNodesRef.current = finalizeRes.nodes;
+        setSavedNodes(finalizeRes.nodes);
+      }
+
+      // Step 4: Pre-generate full lesson contents & exercises for every unit live
+      setPhase("lessons");
+      const nodesToBuild = savedNodesRef.current;
+      let firstLessonError: string | null = null;
+      let failedCount = 0;
+
+      for (const node of nodesToBuild) {
+        if (abortedRef.current) return;
+        const currentStatus = lessonStatesRef.current[node.key]?.status;
+        if (resume && currentStatus === "ready") {
+          continue;
+        }
+
+        lessonStatesRef.current = {
+          ...lessonStatesRef.current,
+          [node.key]: { status: "generating" },
+        };
+        setLessonStates(lessonStatesRef.current);
+
+        try {
+          const lessonRes = await apiFetch<{
+            nodeId: string;
+            title: string;
+            exerciseCount: number;
+            model: string | null;
+          }>("/api/curriculum/generate/lesson", {
+            method: "POST",
+            json: { nodeId: node.id },
+          });
+
+          lessonStatesRef.current = {
+            ...lessonStatesRef.current,
+            [node.key]: { status: "ready", exerciseCount: lessonRes.exerciseCount },
+          };
+          setLessonStates(lessonStatesRef.current);
+          if (lessonRes.model) setLastModelUsed(lessonRes.model);
+        } catch (err) {
+          const msg = errorMessage(err, t);
+          if (!firstLessonError) firstLessonError = `${node.title}: ${msg}`;
+          failedCount++;
+          lessonStatesRef.current = {
+            ...lessonStatesRef.current,
+            [node.key]: { status: "error", error: msg },
+          };
+          setLessonStates(lessonStatesRef.current);
+        }
+      }
+
+      if (abortedRef.current) return;
+
+      if (failedCount > 0) {
+        setPhase("error");
+        setGenerateError(firstLessonError ?? t.onboarding.generateErrorTitle);
+        return;
+      }
 
       setPhase("done");
       router.push("/path");
@@ -238,12 +316,23 @@ export function OnboardingWizard({
     }
   }
 
+  function goToPathNow() {
+    abortedRef.current = true;
+    router.push("/path");
+    router.refresh();
+  }
+
   function resetBuilder() {
+    abortedRef.current = true;
     outlineRef.current = null;
     stageNodesRef.current = {};
+    savedNodesRef.current = [];
+    lessonStatesRef.current = {};
     setPhase("idle");
     setOutline(null);
     setStageNodes({});
+    setSavedNodes([]);
+    setLessonStates({});
     setGenerateError(null);
   }
 
@@ -254,16 +343,23 @@ export function OnboardingWizard({
   const completedStagesCount = outline
     ? outline.stages.filter((_, idx) => (stageNodes[idx]?.length ?? 0) > 0).length
     : 0;
+  const totalSavedNodes = savedNodes.length;
+  const readyLessonsCount = savedNodes.filter((n) => lessonStates[n.key]?.status === "ready").length;
+
   const liveProgressPct =
     phase === "planning"
-      ? 12
+      ? 8
       : phase === "stages"
-        ? Math.min(90, 20 + Math.round((completedStagesCount / Math.max(1, totalStages)) * 70))
+        ? Math.min(40, 12 + Math.round((completedStagesCount / Math.max(1, totalStages)) * 28))
         : phase === "finalizing"
-          ? 95
-          : phase === "done"
-            ? 100
-            : Math.max(12, Math.round((completedStagesCount / Math.max(1, totalStages)) * 85));
+          ? 44
+          : phase === "lessons"
+            ? Math.min(98, 45 + Math.round((readyLessonsCount / Math.max(1, totalSavedNodes)) * 53))
+            : phase === "done"
+              ? 100
+              : totalSavedNodes > 0
+                ? Math.min(96, 45 + Math.round((readyLessonsCount / Math.max(1, totalSavedNodes)) * 51))
+                : Math.max(12, Math.round((completedStagesCount / Math.max(1, totalStages)) * 38));
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -301,9 +397,11 @@ export function OnboardingWizard({
                       ? fmt(t.onboarding.stageBuilding, { current: activeStageIndex + 1, total: totalStages })
                       : phase === "finalizing"
                         ? t.onboarding.stageSaving
-                        : phase === "done"
-                          ? t.onboarding.openPathButton
-                          : `${languageName(nativeLanguage, locale)} → ${languageName(targetLanguage, locale)}`}
+                        : phase === "lessons"
+                          ? fmt(t.onboarding.stageLessons, { done: readyLessonsCount, total: totalSavedNodes })
+                          : phase === "done"
+                            ? t.onboarding.allLessonsReady
+                            : `${languageName(nativeLanguage, locale)} → ${languageName(targetLanguage, locale)}`}
                 </p>
               </div>
             </div>
@@ -376,23 +474,65 @@ export function OnboardingWizard({
 
                       {units.length > 0 && (
                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                          {units.map((u) => (
-                            <div
-                              key={u.key}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs"
-                            >
-                              <span className="truncate font-bold text-foreground">{u.title}</span>
-                              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                                {u.difficulty} · {u.estimatedMinutes}m
-                              </span>
-                            </div>
-                          ))}
+                          {units.map((u) => {
+                            const ls = lessonStates[u.key];
+                            return (
+                              <div
+                                key={u.key}
+                                className={`flex flex-col gap-1 rounded-xl border px-3 py-2 text-xs ${
+                                  ls?.status === "ready"
+                                    ? "border-success/40 bg-success-soft/20"
+                                    : ls?.status === "generating"
+                                      ? "border-accent/50 bg-accent-soft/25"
+                                      : ls?.status === "error"
+                                        ? "border-danger/40 bg-danger-soft/20"
+                                        : "border-border bg-surface"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate font-bold text-foreground">{u.title}</span>
+                                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                                    {u.difficulty} · {u.estimatedMinutes}m
+                                  </span>
+                                </div>
+                                {ls && (
+                                  <div className="flex items-center gap-1.5 text-[11px]">
+                                    {ls.status === "ready" && (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-success">
+                                        <Check className="size-3" />
+                                        {fmt(t.onboarding.lessonStatusReady, { n: ls.exerciseCount ?? 5 })}
+                                      </span>
+                                    )}
+                                    {ls.status === "generating" && (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-accent">
+                                        <Loader2 className="size-3 animate-spin" />
+                                        {t.onboarding.lessonStatusWriting}
+                                      </span>
+                                    )}
+                                    {ls.status === "error" && (
+                                      <span className="truncate font-semibold text-danger">
+                                        {t.onboarding.lessonStatusFailed}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {phase === "lessons" && totalSavedNodes > 0 && (
+            <div className="flex justify-end">
+              <Button type="button" variant="secondary" size="sm" onClick={goToPathNow}>
+                {t.onboarding.goToPathEarly} <ArrowRight />
+              </Button>
             </div>
           )}
 
@@ -404,6 +544,11 @@ export function OnboardingWizard({
                   <ArrowLeft /> {t.common.actions.back}
                 </Button>
                 <div className="flex flex-wrap gap-2">
+                  {savedNodes.length > 0 && (
+                    <Button type="button" variant="secondary" onClick={goToPathNow}>
+                      {t.onboarding.openPathButton} <ArrowRight />
+                    </Button>
+                  )}
                   <Button type="button" variant="secondary" onClick={() => runGeneration(false)}>
                     {t.onboarding.generateRetry}
                   </Button>

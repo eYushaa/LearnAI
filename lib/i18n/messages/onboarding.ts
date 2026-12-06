@@ -74,6 +74,12 @@ const tr = {
   openPathButton: "Öğrenme Yoluma Git",
   generatedByModel: "Model: {model}",
   liveProgressTitle: "Canlı Oluşturma Akışı",
+  stageLessons: "Ders içerikleri hazırlanıyor ({done}/{total})…",
+  lessonStatusReady: "Hazır · {n} alıştırma",
+  lessonStatusWriting: "İçerik yazılıyor…",
+  lessonStatusFailed: "Tekrar denenebilir",
+  goToPathEarly: "Beklemeden Öğrenme Yoluna Git",
+  allLessonsReady: "Tüm ders içerikleri hazır! Yönlendiriliyor…",
 };
 
 const en: typeof tr = {
@@ -152,6 +158,12 @@ const en: typeof tr = {
   openPathButton: "Open My Learning Path",
   generatedByModel: "Model: {model}",
   liveProgressTitle: "Live Curriculum Build",
+  stageLessons: "Generating lesson contents ({done}/{total})…",
+  lessonStatusReady: "Ready · {n} exercises",
+  lessonStatusWriting: "Writing lesson…",
+  lessonStatusFailed: "Retryable",
+  goToPathEarly: "Go to Learning Path now",
+  allLessonsReady: "All lesson contents ready! Redirecting…",
 };
 
 export default { tr, en };

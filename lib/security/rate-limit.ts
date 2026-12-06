@@ -11,6 +11,7 @@ export const LIMITS = {
   curriculum: { max: 25, windowSec: 3600 },
   curriculumUpdate: { max: 25, windowSec: 3600 },
   lesson: { max: 40, windowSec: 3600 },
+  lessonPrebuild: { max: 80, windowSec: 3600 },
   grading: { max: 60, windowSec: 3600 },
   translate: { max: 60, windowSec: 600 },
   tutor: { max: 40, windowSec: 600 },
