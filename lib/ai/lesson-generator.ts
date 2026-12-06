@@ -24,7 +24,7 @@ export async function generateLessonForNode(
     operation: "lesson.generate",
     messages: lessonPrompt(node, ctx, weakAreas),
     schema: LessonContentSchema,
-    maxTokens: 3000,
+    maxTokens: ctx.preferences?.lessonLength === "detailed" ? 5500 : 4096,
     totalBudgetMs: 55000,
   });
 

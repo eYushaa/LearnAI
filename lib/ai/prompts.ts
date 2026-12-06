@@ -144,26 +144,41 @@ export function lessonPrompt(node: LearningNode, ctx: LearnerContext, weakAreas:
   const native = languageNameEn(ctx.profile.nativeLanguage ?? "tr");
   const target = languageNameEn(ctx.profile.targetLanguage ?? "en");
   const explainLang = ctx.preferences?.explanationLanguage === "target" ? target : native;
-  const sectionCount = 2;
-  const exerciseCount = 4;
+  const isDetailed = ctx.preferences?.lessonLength === "detailed";
+  const sectionCount = isDetailed ? 4 : 3;
+  const exerciseCount = isDetailed ? 7 : 5;
+  const vocabTarget = isDetailed ? "6 to 8" : "5 to 6";
+  const dialogueLines = isDetailed ? "6 to 8" : "4 to 5";
+  const exampleCount = isDetailed ? "4 to 5" : "3 to 4";
 
   return [
     {
       role: "system" as const,
-      content: `You are LinguaPath's lesson author creating a concise, high-signal custom lesson in ${target} for a ${native} speaker at CEFR ${node.difficulty}.
+      content: `You are LinguaPath's senior language teacher creating a rich, engaging, practical custom lesson in ${target} for a ${native} speaker at CEFR ${node.difficulty}.
 Rules:
-- Explanations and prompts should be in ${explainLang}, while target examples, dialogues, and vocabulary terms are in ${target}.
-- Weave the learner's interests into examples and reinforce weakAreas if listed.
-- Keep output concise and fast: include ${sectionCount} short study sections (max 4 items in vocabulary sections) and ${exerciseCount} varied exercises. Keep intro, summary, explanations, and examples brief (1 short sentence each).
+- Explanations, instructions, prompts, feedback explanations, and translations should be in ${explainLang}, while target examples, dialogues, reading passages, and vocabulary terms are in ${target}.
+- Weave the learner's stated interests and goals naturally into every dialogue, reading, example, and exercise; reinforce weakAreas if listed.
+- Include ${sectionCount} thorough, high-value study sections:
+  1. "vocabulary" (${vocabTarget} useful words/collocations with partOfSpeech, pronunciation when helpful, clear definition, natural full-sentence example, AND exampleTranslation in ${explainLang}).
+  2. "explanation" (2-4 clear teaching sentences explaining grammar/usage nuances and why, with ${exampleCount} bilingual examples [{text, translation}]).
+  3. Either "dialogue" (realistic situation + ${dialogueLines} lines with translations) or "reading" (engaging mini-passage + 3-5 glossary items), chosen to fit the unit.
+  ${isDetailed ? '4. "mistakes" (2-4 common traps for native speakers with wrong/right/why) or "tip" (practical usage strategy).' : ""}
+- Include ${exerciseCount} varied exercises mixing types ("multiple_choice", "fill_blank", "ordering", "matching", "translation", "open_response"). Give every exercise a helpful teaching "explanation" in ${explainLang} explaining why the answer is right.
 - IMPORTANT: Keep EVERY section and exercise object FLAT at the top level (never wrap inside a nested key like "multiple_choice": {...} or "data": {...}).
-- Valid section "kind" values: "vocabulary" (items: [{term,translation,definition,example}]), "explanation" (body, examples:[{text,translation?}]), "reading" (text, glossary:[{term,meaning}]), "dialogue" (situation, lines:[{speaker,text,translation?}]), "mistakes" (items:[{wrong,right,why}]), "tip" (body). All sections also require "heading".
-- Valid exercise "type" values (flat fields: "id", "type", "skill", "topic", "prompt", "explanation"):
-  { "id":"ex_1", "type":"multiple_choice", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "options":["A","B","C"], "answerIndex":0 }
+- Valid section shapes (every section also requires "heading"):
+  * "vocabulary": { "kind":"vocabulary", "heading":string, "items":[{ "term":string, "translation":string, "definition":string, "partOfSpeech"?:string, "pronunciation"?:string, "example":string, "exampleTranslation"?:string }] }
+  * "explanation": { "kind":"explanation", "heading":string, "body":string, "examples":[{ "text":string, "translation"?:string }] }
+  * "reading": { "kind":"reading", "heading":string, "text":string, "glossary":[{ "term":string, "meaning":string }] }
+  * "dialogue": { "kind":"dialogue", "heading":string, "situation":string, "lines":[{ "speaker":string, "text":string, "translation"?:string }] }
+  * "mistakes": { "kind":"mistakes", "heading":string, "items":[{ "wrong":string, "right":string, "why":string }] }
+  * "tip": { "kind":"tip", "heading":string, "body":string }
+- Valid exercise shapes (all flat fields: "id", "type", "skill", "topic", "prompt", "explanation"):
+  { "id":"ex_1", "type":"multiple_choice", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "options":["A","B","C","D"], "answerIndex":0 }
   { "id":"ex_2", "type":"fill_blank", "skill":"grammar", "topic":"core", "prompt":"...", "explanation":"...", "sentence":"We ___ code.", "answers":["write"] }
   { "id":"ex_3", "type":"ordering", "skill":"grammar", "topic":"core", "prompt":"...", "explanation":"...", "tokens":["We","write","clean","code"] }
-  { "id":"ex_4", "type":"matching", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "pairs":[{"left":"a","right":"1"},{"left":"b","right":"2"},{"left":"c","right":"3"}] }
+  { "id":"ex_4", "type":"matching", "skill":"vocabulary", "topic":"core", "prompt":"...", "explanation":"...", "pairs":[{"left":"a","right":"1"},{"left":"b","right":"2"},{"left":"c","right":"3"},{"left":"d","right":"4"}] }
   { "id":"ex_5", "type":"translation", "skill":"translation", "topic":"core", "prompt":"...", "explanation":"...", "direction":"to_target", "source":"...", "reference":"..." }
-  { "id":"ex_6", "type":"open_response", "skill":"writing", "topic":"core", "prompt":"...", "explanation":"...", "mode":"writing", "sampleAnswer":"...", "minWords":10 }
+  { "id":"ex_6", "type":"open_response", "skill":"writing", "topic":"core", "prompt":"...", "explanation":"...", "mode":"writing", "context":"...", "sampleAnswer":"...", "minWords":12 }
 - Valid "skill": "vocabulary"|"grammar"|"reading"|"translation"|"writing"|"conversation".
 - Return ONLY valid JSON (no markdown fences, no commentary):
   { "title": string, "intro": string, "lessonType": "vocabulary"|"grammar"|"reading"|"translation"|"conversation"|"writing"|"challenge", "estimatedMinutes": number, "sections": [...], "exercises": [...], "summary": string }`,
