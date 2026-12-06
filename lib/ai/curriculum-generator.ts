@@ -77,7 +77,7 @@ export async function generateCurriculumOutline(
     operation: "curriculum.plan",
     messages: curriculumOutlinePrompt(ctx),
     schema: CurriculumOutlineSchema,
-    maxTokens: 1000,
+    maxTokens: 2500,
     totalBudgetMs: 45000,
   });
 
@@ -111,7 +111,7 @@ export async function generateCurriculumStage(
     operation: `curriculum.stage_${stageIndex + 1}`,
     messages: curriculumStagePrompt(ctx, outline, stageIndex, previousNodes),
     schema: CurriculumStageUnitsSchema,
-    maxTokens: 1800,
+    maxTokens: 3500,
     totalBudgetMs: 45000,
   });
 

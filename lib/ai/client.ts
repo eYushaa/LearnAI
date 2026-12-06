@@ -261,7 +261,10 @@ async function requestOnce(
 
   let payload: {
     model?: string;
-    choices?: { message?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string }[];
+    choices?: {
+      message?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null };
+      finish_reason?: string;
+    }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   try {
@@ -271,7 +274,11 @@ async function requestOnce(
   }
   const msg = payload.choices?.[0]?.message;
   const rawContent = msg?.content;
-  const fallbackReasoning = opts.json && (!rawContent || !rawContent.trim()) ? msg?.reasoning_content : null;
+  const allowReasoningFallback = Boolean(opts.json || opts.operation === "settings.test");
+  const fallbackReasoning =
+    allowReasoningFallback && (!rawContent || !rawContent.trim())
+      ? msg?.reasoning_content || msg?.reasoning || null
+      : null;
   const content = typeof rawContent === "string" && rawContent.trim() ? rawContent : fallbackReasoning;
 
   if (typeof content !== "string" || content.trim() === "") {
@@ -368,7 +375,7 @@ export async function testModelEndpoint(ep: AIModelEndpoint): Promise<ModelTestR
       {
         operation: "settings.test",
         messages: [{ role: "user", content: "Reply with OK." }],
-        maxTokens: 16,
+        maxTokens: 256,
         temperature: 0,
       },
       false,
