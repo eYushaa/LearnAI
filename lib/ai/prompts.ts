@@ -154,10 +154,22 @@ Rules:
 - Explanations and prompts should be in ${explainLang}, while target examples, sentences, dialogues, and vocabulary terms are in ${target}.
 - Infuse the learner's interests into every example, reading passage, and dialogue.
 - If weakAreas are listed, reinforce them naturally in examples and exercises.
-- Include 2 to 4 study sections choosing from kinds: "vocabulary", "explanation", "reading", "dialogue", "mistakes", "tip".
-- Include ${exerciseCount} varied exercises choosing from types: "multiple_choice" (answerIndex 0..options.length-1), "fill_blank" (use ___ in sentence), "ordering" (tokens in correct order), "matching" (3-5 pairs), "translation", "open_response".
-- Every exercise must have a unique id ("ex_1", "ex_2", ...), skill, concise topic tag, prompt, and helpful explanation.
-- Return ONLY valid JSON matching the LessonContent schema.`,
+- Include 2 to 4 study sections choosing from these exact section shapes:
+  * { "kind": "vocabulary", "heading": string, "items": [{ "term": string, "translation": string, "definition": string, "example": string, "partOfSpeech"?: string }] }
+  * { "kind": "explanation", "heading": string, "body": string, "examples": [{ "text": string, "translation"?: string }] }
+  * { "kind": "reading", "heading": string, "text": string, "glossary": [{ "term": string, "meaning": string }] }
+  * { "kind": "dialogue", "heading": string, "situation": string, "lines": [{ "speaker": string, "text": string, "translation"?: string }] }
+  * { "kind": "mistakes", "heading": string, "items": [{ "wrong": string, "right": string, "why": string }] }
+  * { "kind": "tip", "heading": string, "body": string }
+- Include ${exerciseCount} varied exercises. Every exercise MUST have { "id": "ex_1", "type": ..., "skill": "vocabulary"|"grammar"|"reading"|"translation"|"writing"|"conversation", "topic": string, "prompt": string, "explanation": string } plus type-specific fields:
+  * "multiple_choice": { "options": string[] (3-5), "answerIndex": number (0..options.length-1) }
+  * "fill_blank": { "sentence": string (use ___), "answers": string[], "hint"?: string }
+  * "ordering": { "tokens": string[] (3-16 words in correct order) }
+  * "matching": { "pairs": [{ "left": string, "right": string }] (3-6 pairs) }
+  * "translation": { "direction": "to_target"|"to_native", "source": string, "reference": string }
+  * "open_response": { "mode": "writing"|"conversation", "context"?: string, "sampleAnswer": string, "minWords": number }
+- Return ONLY valid JSON (no markdown fences, no commentary):
+  { "title": string, "intro": string, "lessonType": "vocabulary"|"grammar"|"reading"|"translation"|"conversation"|"writing"|"challenge", "estimatedMinutes": number, "sections": [...], "exercises": [...], "summary": string }`,
     },
     {
       role: "user" as const,

@@ -87,13 +87,17 @@ const LessonSectionSchema = z.discriminatedUnion("kind", [
     body: z.string().min(10).max(2500),
     examples: z
       .array(z.object({ text: z.string().min(1).max(400), translation: z.string().max(400).optional() }))
-      .max(8),
+      .max(8)
+      .default([]),
   }),
   z.object({
     kind: z.literal("reading"),
     heading: z.string().min(1).max(120),
     text: z.string().min(20).max(3500),
-    glossary: z.array(z.object({ term: z.string().min(1).max(120), meaning: z.string().min(1).max(240) })).max(12),
+    glossary: z
+      .array(z.object({ term: z.string().min(1).max(120), meaning: z.string().min(1).max(240) }))
+      .max(12)
+      .default([]),
   }),
   z.object({
     kind: z.literal("dialogue"),
@@ -192,7 +196,7 @@ const ExerciseSchema = z.discriminatedUnion("type", [
     mode: z.enum(["writing", "conversation"]),
     context: z.string().max(500).optional(),
     sampleAnswer: z.string().min(4).max(600),
-    minWords: z.number().int().min(3).max(80),
+    minWords: z.number().int().min(3).max(80).default(10),
   }),
 ]);
 
@@ -200,9 +204,9 @@ export const LessonContentSchema = z.object({
   title: z.string().min(2).max(140),
   intro: z.string().min(6).max(500),
   lessonType: LessonTypeSchema,
-  estimatedMinutes: z.number().int().min(5).max(90),
-  sections: z.array(LessonSectionSchema).min(2).max(6),
-  exercises: z.array(ExerciseSchema).min(4).max(10),
+  estimatedMinutes: z.number().int().min(5).max(90).default(12),
+  sections: z.array(LessonSectionSchema).min(1).max(6),
+  exercises: z.array(ExerciseSchema).min(3).max(10),
   summary: z.string().min(6).max(500),
 });
 

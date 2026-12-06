@@ -139,12 +139,12 @@ export async function chatCompletion(opts: ChatOptions): Promise<ChatResult> {
 
   const isMulti = ordered.length > 1;
   const attemptsPerModel = isMulti ? 1 : cfg.maxRetries + 1;
-  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 18000) : cfg.timeoutMs;
+  const perModelTimeout = isMulti ? Math.min(cfg.timeoutMs, 28000) : cfg.timeoutMs;
 
   let lastError: AIError | null = null;
   const failures: string[] = [];
   const started = Date.now();
-  const deadline = started + Math.max(5000, opts.totalBudgetMs ?? 48000);
+  const deadline = started + Math.max(5000, opts.totalBudgetMs ?? 54000);
 
   for (let idx = 0; idx < ordered.length; idx++) {
     const remainingMs = deadline - Date.now();
@@ -310,24 +310,37 @@ export async function generateStructured<S extends ZodType>(
   const { activeChain } = await getAllModelEndpoints();
   const maxModelTries = Math.max(1, Math.min(3, activeChain.length));
   const failedSchemaKeys = new Set<string>(opts.excludeKeys ?? []);
-  const overallDeadline = Date.now() + Math.max(5000, opts.totalBudgetMs ?? 48000);
+  const schemaFailures: string[] = [];
+  const overallDeadline = Date.now() + Math.max(5000, opts.totalBudgetMs ?? 54000);
 
   for (let modelTry = 0; modelTry < maxModelTries; modelTry++) {
     if (overallDeadline - Date.now() < 4000) break;
     const messages = [...opts.messages];
     let lastEndpointKey: string | undefined;
+    let lastModelName: string | undefined;
+    let lastFirstProblem = "schema mismatch";
 
     for (let round = 0; round <= repairAttempts; round++) {
       const remainingBudget = overallDeadline - Date.now();
       if (remainingBudget < 3500) break;
-      const result = await chatCompletion({
-        ...opts,
-        messages,
-        json: true,
-        excludeKeys: failedSchemaKeys,
-        totalBudgetMs: remainingBudget,
-      });
+      let result: ChatResult;
+      try {
+        result = await chatCompletion({
+          ...opts,
+          messages,
+          json: true,
+          excludeKeys: failedSchemaKeys,
+          totalBudgetMs: remainingBudget,
+        });
+      } catch (err) {
+        if (err instanceof AIError && schemaFailures.length > 0) {
+          const combined = [...schemaFailures, err.message].join(" | ").slice(0, 360);
+          throw new AIError(err.kind, combined, err.status, err.retryable);
+        }
+        throw err;
+      }
       lastEndpointKey = result.endpointKey;
+      lastModelName = result.model;
 
       let parsed: unknown;
       let problem: string;
@@ -335,11 +348,14 @@ export async function generateStructured<S extends ZodType>(
         parsed = extractJson(result.content);
         const validation = opts.schema.safeParse(parsed);
         if (validation.success) return { data: validation.data, model: result.model };
-        problem = validation.error.issues
+        const issues = validation.error.issues;
+        lastFirstProblem = issues[0] ? `${issues[0].path.join(".") || "root"}: ${issues[0].message}` : "schema mismatch";
+        problem = issues
           .slice(0, 12)
           .map((i) => `- ${i.path.join(".") || "(root)"}: ${i.message}`)
           .join("\n");
       } catch {
+        lastFirstProblem = "invalid JSON";
         problem = "- The response was not valid JSON.";
       }
       console.warn(`[ai] op=${opts.operation} model=${result.model} schema_mismatch round=${round}`);
@@ -354,6 +370,9 @@ export async function generateStructured<S extends ZodType>(
       }
     }
 
+    if (lastModelName) {
+      schemaFailures.push(`${lastModelName}: ${lastFirstProblem.slice(0, 70)}`);
+    }
     if (lastEndpointKey && modelTry + 1 < maxModelTries) {
       failedSchemaKeys.add(lastEndpointKey);
       continue;
@@ -361,7 +380,10 @@ export async function generateStructured<S extends ZodType>(
     break;
   }
 
-  throw new AIError("invalid_response", "AI response failed schema validation");
+  throw new AIError(
+    "invalid_response",
+    schemaFailures.join(" | ").slice(0, 360) || "AI response failed schema validation",
+  );
 }
 
 /** Sends a minimal health-check prompt to verify a specific model endpoint. */
