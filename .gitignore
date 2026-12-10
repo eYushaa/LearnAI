@@ -10,3 +10,13 @@ next-env.d.ts
 .demo-data
 npm-debug.log*
 .DS_Store
+
+# Local media / screenshots / personal helper scripts at repo root
+/*.jpg
+/*.JPG
+/*.jpeg
+/*.JPEG
+/*.png
+/*.PNG
+/*.webp
+start-lmstudio-tunnel.bat
